@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'game';
 
-export function createSlots({ dir, getState, describe, chapters = () => [], fetchImpl = globalThis.fetch }) {
+export function createSlots({ dir, getState, describe, chapters = () => [], prefix = '', fetchImpl = globalThis.fetch }) {
   const slotDir = join(dir, 'slots');
   const cfgFile = join(dir, 'backup.json');
   let cfg = { url: '', key: '' };
@@ -84,7 +84,7 @@ export function createSlots({ dir, getState, describe, chapters = () => [], fetc
     // Save the game as it is now. The same name saves over the same slot.
     async save(name) {
       const nm = String(name || '').trim().slice(0, 60) || 'Saved game';
-      const id = `${slug(nm)}`;
+      const id = `${prefix}${slug(nm)}`;
       const r = record(id, nm);
       write(join(slotDir, `${id}.json`), r);
       const copied = await push(r);
@@ -95,7 +95,7 @@ export function createSlots({ dir, getState, describe, chapters = () => [], fetc
     async autosave() {
       const state = getState();
       if (!state || !state.gameId) return;
-      const id = `autosave-${slug(state.gameId)}`;
+      const id = `${prefix}autosave-${slug(state.gameId)}`;
       const r = record(id, `Autosave: ${describe(state).vector}`, true);
       write(join(slotDir, `${id}.json`), r);
       if (await push(r)) { r.cloud = cloud.at; write(join(slotDir, `${id}.json`), r); }
@@ -141,7 +141,7 @@ export function createSlots({ dir, getState, describe, chapters = () => [], fetc
     },
     async cloudList() {
       if (!configured()) return [];
-      const rows = await call('oxd_saves?select=id,name,saved_at,vector,site,players&order=saved_at.desc&limit=100');
+      const rows = await call(`oxd_saves?select=id,name,saved_at,vector,site,players${prefix ? `&id=like.${encodeURIComponent(prefix)}*` : ''}&order=saved_at.desc&limit=100`);
       return rows.map((x) => ({ id: x.id, name: x.name, savedAt: x.saved_at, vector: x.vector, site: x.site, players: x.players }));
     },
     // Bring a backup copy down onto this computer as a save slot.

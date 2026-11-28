@@ -26,13 +26,26 @@ const MAX_CLIP = 4 << 20;  // bytes of audio from the talk button
 export const TEST_LINE = 'The lamps gutter, and somewhere ahead something waits to be found.';
 const CACHE = 80;          // sentences kept, so several screens speaking the same line pay once
 
+// Tidy a typed server address: Windows-style backslashes, a missing "//", and the address of
+// Kokoro's own web page (/web, /docs) instead of its API all become http://host:port/v1.
+export function tidyUrl(u) {
+  let x = String(u || '').trim().replace(/\\/g, '/');
+  if (!x) return '';
+  x = x.replace(/^(https?):\/*/i, (m, p) => `${p.toLowerCase()}://`);
+  if (!/^https?:\/\//i.test(x)) x = `http://${x.replace(/^\/+/, '')}`;
+  x = x.replace(/\/+$/, '').replace(/\/(web|docs|ui)$/i, '');
+  if (!/\/v\d+$/i.test(x) && !/\/v\d+\//i.test(x)) x += '/v1';
+  return x;
+}
+
+// alsoSpeakable: a Director's own public text the voice may read besides narration (the Skeleton's books).
 export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakable = null }) {
   const file = join(saveDir, 'voice.json');
   const cfg = JSON.parse(JSON.stringify(DEFAULTS));
   try {
     if (existsSync(file)) {
       const old = JSON.parse(readFileSync(file, 'utf8'));
-      for (const side of ['out', 'in']) Object.assign(cfg[side], old[side] || {});
+      for (const side of ['out', 'in']) { Object.assign(cfg[side], old[side] || {}); cfg[side].url = tidyUrl(cfg[side].url); }
       if (cfg.out.voice === 'af_heart') cfg.out.voice = 'bm_fable'; // the old default: the Director is a British man now
     }
   } catch (e) { /* defaults */ }
@@ -75,6 +88,7 @@ export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakabl
         if (!b || typeof b !== 'object') continue;
         if (['browser', 'server'].includes(b.engine)) cfg[side].engine = b.engine;
         for (const k of ['url', 'model', 'voice', 'language']) if (typeof b[k] === 'string' && k in cfg[side]) cfg[side][k] = b[k].trim().slice(0, 200);
+        cfg[side].url = tidyUrl(cfg[side].url);
         if (typeof b.key === 'string' && b.key.trim()) cfg[side].key = b.key.trim();
         if (b.clearKey) cfg[side].key = '';
         if (side === 'out' && SCREEN_VOICES.includes(b.screenVoice)) cfg.out.screenVoice = b.screenVoice;
@@ -88,8 +102,6 @@ export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakabl
     async say(text) {
       if (cfg.out.engine !== 'server') return { ok: false, error: 'The Director speaks with each screen\'s own voice.' };
       const t = String(text || '').trim().slice(0, MAX_SAY);
-      // Besides the Director's narration, the game's own public words may be read out: the
-      // adventure's player-facing text, the organisms on offer, and the players' books.
       if (t !== TEST_LINE && !narrated(t) && !(alsoSpeakable && alsoSpeakable(t))) return { ok: false, error: 'Only the Director\'s narration and the game\'s public text are spoken.' };
       const id = createHash('sha1').update(`${cfg.out.model}|${cfg.out.voice}|${cfg.out.speed}|${t}`).digest('hex');
       if (cache.has(id)) return cache.get(id);

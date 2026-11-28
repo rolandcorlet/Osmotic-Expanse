@@ -75,3 +75,5 @@ systems/*/preflight-*.exit.txt
 systems/*/modules/*/
 # The template stays blank: a game made inside it by mistake is not committed (make games with New rule system.bat)
 template/modules/*/
+drift-report.txt
+drift.exit.txt

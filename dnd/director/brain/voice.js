@@ -23,7 +23,7 @@ export const SCREEN_VOICES = ['gb-male', 'gb-female', 'us-male', 'us-female', 'a
 const MAX_SAY = 600;       // characters in one sentence request
 const MAX_CLIP = 4 << 20;  // bytes of audio from the talk button
 // The Voice tab's Test button speaks this one line, so it is allowed like narration.
-export const TEST_LINE = 'The fog curls along the river, and somewhere in it a lantern swings.';
+export const TEST_LINE = 'The lamps gutter, and somewhere ahead something waits to be found.';
 const CACHE = 80;          // sentences kept, so several screens speaking the same line pay once
 
 // Tidy a typed server address: Windows-style backslashes, a missing "//", and the address of
@@ -38,7 +38,8 @@ export function tidyUrl(u) {
   return x;
 }
 
-export function createVoice({ saveDir, fetchImpl = fetch, getState }) {
+// alsoSpeakable: a Director's own public text the voice may read besides narration (the Skeleton's books).
+export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakable = null }) {
   const file = join(saveDir, 'voice.json');
   const cfg = JSON.parse(JSON.stringify(DEFAULTS));
   try {
@@ -101,7 +102,7 @@ export function createVoice({ saveDir, fetchImpl = fetch, getState }) {
     async say(text) {
       if (cfg.out.engine !== 'server') return { ok: false, error: 'The Director speaks with each screen\'s own voice.' };
       const t = String(text || '').trim().slice(0, MAX_SAY);
-      if (t !== TEST_LINE && !narrated(t)) return { ok: false, error: 'Only the Director\'s narration is spoken.' };
+      if (t !== TEST_LINE && !narrated(t) && !(alsoSpeakable && alsoSpeakable(t))) return { ok: false, error: 'Only the Director\'s narration and the game\'s public text are spoken.' };
       const id = createHash('sha1').update(`${cfg.out.model}|${cfg.out.voice}|${cfg.out.speed}|${t}`).digest('hex');
       if (cache.has(id)) return cache.get(id);
       const job = (async () => {
