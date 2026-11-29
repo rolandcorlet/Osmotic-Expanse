@@ -375,6 +375,16 @@ const advWord = (r) => (r.mode === 'adv' ? ' with advantage' : r.mode === 'dis' 
 // ---- the actions --------------------------------------------------------------------------------
 const H = {};
 
+// How long the AI Director's replies are (brain/length.js reads it): anyone at the table may choose.
+H['reply.length'] = (s, a, ctx) => {
+  const names = { short: 'Short', standard: 'Standard', long: 'Long' };
+  if (!names[a.length]) no('Replies are short, standard or long.');
+  if ((s.replyLength || 'standard') === a.length) return;
+  s.replyLength = a.length;
+  const p = ctx.pid && s.players[ctx.pid];
+  log(s, ctx, `${isHost(ctx) ? 'The DM' : p ? p.name : 'The table'} asked for ${names[a.length].toLowerCase()} replies from the Director.`);
+};
+
 H.join = (s, a, ctx) => {
   if (isHost(ctx)) no('The host does not join as a player.');
   const name = str(a.name, 30);

@@ -9,6 +9,7 @@ import * as MAP from '../engine/map.js';
 import * as SEEDS from '../engine/seeds.js';
 import { ProviderError } from './net.js';
 import { dropForeign } from './foreign.js';
+import { lengthLine, wordLimit, tooLongAsk } from './length.js';
 
 export const INSTRUCTIONS = readFileSync(new URL('./instructions.md', import.meta.url), 'utf8');
 const MAX_STEPS = 14;
@@ -132,6 +133,7 @@ export function briefing(state, adventure, srd, { reason = '', hostNote = '', ch
 
   const recent = s.story.slice(-16);
   if (recent.length) out.push(`\nRECENTLY AT THE TABLE (newest last; lines after your last narration are new):\n${recent.map((e) => `${e.seq > lastSeq ? '* ' : '  '}${e.who ? `${e.who}: ` : ''}${e.text}`).join('\n')}`);
+  if (lengthLine(s)) out.push(`\n${lengthLine(s)}`);
   out.push('\nNow take your turn: use any tools you need, then narrate, ending on one question to one named character.');
   return out.join('\n');
 }
@@ -251,7 +253,7 @@ export function checkNarration(text, state, { asked = false } = {}) {
   if (LEAK.test(t)) flags.push({ kind: 'leak', text: `Mentions the machinery ("${(t.match(LEAK) || [])[0]}").` });
   if (NUMBERS.test(t)) flags.push({ kind: 'leak', text: `Gives away a number the players should not hear ("${(t.match(NUMBERS) || [])[0]}").` });
   const words = t.split(/\s+/).filter(Boolean).length;
-  if (words > 170) flags.push({ kind: 'style', text: `Long: ${words} words.` });
+  if (words > wordLimit(state, 170)) flags.push({ kind: 'style', text: `Long: ${words} words.` });
   const outside = t.replace(/"[^"]*"|“[^”]*”/g, '');
   // A turn that asked for a roll may end on the roll itself: the player's next move is to roll it.
   if (!asked && !/\?\s*["”]?\s*$/.test(t.trim())) flags.push({ kind: 'style', text: 'Does not end on a question.' });
@@ -422,7 +424,7 @@ async function oneAttempt({ state, adventure, srd, provider, rng, now = 0, reaso
   if (fixable.length) {
     const asks = [];
     if (flags.some((f) => f.kind === 'leak')) asks.push(`It gives away something the players must not hear: ${flags.filter((f) => f.kind === 'leak').map((f) => f.text).join(' ')} Leave out monsters' numbers (AC, hit points, DCs, bonuses) and never mention notes, briefings, tools or the Engine. Describe what the characters see instead.`);
-    if (flags.some((f) => /^Long/.test(f.text))) asks.push('It is too long: keep it under 110 words.');
+    if (flags.some((f) => /^Long/.test(f.text))) asks.push(tooLongAsk(T.state, 'It is too long: keep it under 110 words.'));
     if (flags.some((f) => /^Asks \d+ questions/.test(f.text))) asks.push('Ask exactly one question, to one named character.');
     if (flags.some((f) => /^Uses formatting/.test(f.text))) asks.push('Write plain sentences only: no lists, headings or bold.');
     if (flags.some((f) => f.kind === 'rule' && /is dead/.test(f.text))) asks.push('A character you called dead is alive: only the rules can kill a character. Keep them alive.');

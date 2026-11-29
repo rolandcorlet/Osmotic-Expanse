@@ -13,6 +13,7 @@ import { ProviderError } from './net.js';
 import * as R from '../engine/rules.js';
 import { wordsBrief, wordFlags, wordAsk, wordsUsed, glossInline } from './words.js';
 import { dropForeign } from './foreign.js';
+import { lengthLine, wordLimit, tooLongAsk } from './length.js';
 
 export const INSTRUCTIONS = readFileSync(new URL('./instructions.md', import.meta.url), 'utf8');
 const MAX_STEPS = 16;
@@ -379,6 +380,7 @@ export function briefing(state, scenario, bestiary, { reason = '', hostNote = ''
   if (lastLine && lastLine.pre && !((state.players || {})[lastLine.pid] || {}).organismId) {
     L.push(`# BEFORE PLAY: ${lastLine.who} has joined but has not chosen an organism yet. They are talking to you out of the story, as a guide at the table. Answer what they asked in a few plain sentences: what this game is, what a word means, what the organisms on offer are like and which might suit them, how session zero works. Do not set a scene, do not narrate the adventure, and call no tools that change the world. You may use look_up_rules. End on one short question that helps them get ready.`);
   }
+  if (lengthLine(state)) L.push(lengthLine(state));
   L.push(`# YOUR MOVE${reason ? ` (${reason})` : ''}. If the world must change, make the calls that pay for it first, then narrate in plain text and end on one question.`);
   return L.join('\n');
 }
@@ -593,7 +595,7 @@ export function checkNarration(text, state, { moved = false, since = 0 } = {}) {
     }
   }
   const words = text.split(/\s+/).filter(Boolean).length;
-  if (words > 170) flags.push({ kind: 'style', text: `Long: ${words} words.` });
+  if (words > wordLimit(state, 170)) flags.push({ kind: 'style', text: `Long: ${words} words.` });
   if (asksRollInWords(text, state)) flags.push({ kind: 'style', text: 'Asks for a roll in words, but no roll is waiting on a screen.' });
   if (!state.fight && /\bPulse Points?\b|\bPP\b/.test(text)) flags.push({ kind: 'style', text: 'Mentions Pulse Points outside a Pulse War.' });
   if (/[*_#]{2,}|^\s*[-*]\s/m.test(text)) flags.push({ kind: 'style', text: 'Uses formatting; it should be plain text.' });
@@ -887,7 +889,7 @@ async function oneAttempt({ state, scenario, bestiary, provider, rng, now = 0, r
     if (flags.some(buriedF)) asks.push('It says a player\'s body is dead or dissolved, but the Engine has them standing: only a tool can end a body. Keep them alive and hurting, and say no one is gone.');
     if (flags.some(unpaidClock)) asks.push('It names a Clock moving when nothing moved it: no Clock changed. Name only a Clock the page actually moved, with the segments it stands at, or say nothing about Clocks at all.');
     if (flags.some(reversed)) asks.push('It describes the opposite of a throw the page has already passed: that throw succeeded and the player saw the total on their own screen. Say what the success did - and what it cost, if the page priced a cost - and do not undo it.');
-    if (flags.some((f) => /^Long/.test(f.text))) asks.push('It is too long: use two to four short sentences, under 90 words, keeping only what the players need to act.');
+    if (flags.some((f) => /^Long/.test(f.text))) asks.push(tooLongAsk(T.state, 'It is too long: use two to four short sentences, under 90 words, keeping only what the players need to act.'));
     if (flags.some((f) => /^Asks \d+ questions/.test(f.text))) asks.push('It asks the table more than one question: ask exactly one, to one named organism, and fold any other choice into it ("do you X, or Y?"). What a character in the fiction says aloud may stay a question.');
     if (flags.some((f) => /^Mentions Pulse Points/.test(f.text))) asks.push('It mentions Pulse Points, but no Pulse War is running: leave Pulse Points out and say only what the Cohort sees and can do.');
     if (flags.some((f) => /^Speaks of "the page"/.test(f.text))) asks.push('It speaks of "the page" as though the players could read it. Say what is true in the fiction instead; only "The page has nothing printed for that" may name it.');

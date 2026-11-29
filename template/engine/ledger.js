@@ -481,6 +481,15 @@ H['player.remove'] = (s, a, ctx) => {
   delete s.players[p.id];
   story(s, ctx, 'event', ch ? `${p.name} has left the table. ${ch.name} stays in the party, played by the Director for now.` : `${p.name} has left the table.`);
 };
+// How long the AI Director's replies are (brain/length.js reads it): anyone at the table may choose.
+H['reply.length'] = (s, a, ctx) => {
+  const names = { short: 'Short', standard: 'Standard', long: 'Long' };
+  if (!names[a.length]) no('Replies are short, standard or long.');
+  if ((s.replyLength || 'standard') === a.length) return;
+  s.replyLength = a.length;
+  const p = ctx.pid && s.players[ctx.pid];
+  story(s, ctx, 'event', `${isHost(ctx) ? 'The host' : p ? p.name : 'The table'} asked for ${names[a.length].toLowerCase()} replies from the Director.`);
+};
 H['char.notes'] = (s, a, ctx) => { const ch = ownChar(s, ctx, a.charId); ch.notes = str(a.text, 2000); };
 
 H.say = (s, a, ctx) => {

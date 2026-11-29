@@ -376,9 +376,11 @@ const server = createServer(async (req, res) => {
       const b = await body(req);
       const host = isHostReq(url, b);
       const pid = host ? null : String(b.pid || '').slice(0, 40);
-      if (!host && !pid) { json(res, 200, { ok: false, error: 'No player id.' }); return; }
+      // The table screen has no player id; it may only choose how long the Director's replies are.
+      const table = !host && !pid && (b.action || {}).type === 'reply.length';
+      if (!host && !pid && !table) { json(res, 200, { ok: false, error: 'No player id.' }); return; }
       try {
-        act(b.action || {}, host ? 'host' : 'player', pid);
+        act(b.action || {}, host ? 'host' : table ? 'table' : 'player', pid || null);
         // A proposal waiting when the table moves on is stale (shown so); out of Co-pilot it goes.
         if (proposal && state.director.mode !== 'approve') proposal = null;
         if (proposal || (b.action || {}).type === 'director.mode') directorEvent(!!directing);

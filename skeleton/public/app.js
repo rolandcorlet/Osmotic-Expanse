@@ -8,6 +8,7 @@ import { vial, gems, sigil, seal, levelFlash } from '/flair.js';
 import { glossaryOf, termsIn } from '/engine/words.js';
 import { initMap, mapTabHtml, MAP_ACT, mapField } from '/map.js';
 import { createFace, setTabIcon } from '/avatar.js';
+import * as MAPE from '/engine/map.js';
 // flair.js gives HTML; this puts it in the tree (a span or div with no box of its own).
 const raw = (html, tag = 'span') => { const e = document.createElement(tag); e.style.display = 'contents'; e.innerHTML = html; return e; };
 const callingName = (c) => (M.handbook.callings.find((x) => x.id === c.calling) || {}).name || '';
@@ -157,7 +158,7 @@ async function playNext() {
 }
 // Beside the phone's small face: what the Director is doing, in a word.
 const FACE_WORDS = { thinking: 'thinking…', talking: 'speaking', listening: 'listening', idle: '' };
-function faceWord() { const el = document.getElementById('face-word'); if (el) el.textContent = FACE_WORDS[face.state] ?? ''; }
+function faceWord() { const el = document.getElementById('face-word'); if (el) el.textContent = FACE_WORDS[face.state] ?? ''; skipNow(); }
 setInterval(faceWord, 500);
 // New lines of the story (the Engine's above all: a fight, a natural 20, a fumble, a death, a quest done): a
 // mood on the Director's face for a moment. What was there when this screen opened is not reacted to.
@@ -184,6 +185,23 @@ function speakNew() {
   // A browser with no voices to speak with: the face still mouths the words.
   const server = HELLO && HELLO.voice && HELLO.voice.out === 'server';
   try { if (fresh.length && !server && !speechSynthesis.getVoices().length) face.mime(fresh.map((e) => e.text).join(' ')); } catch (e) { /* no speech at all */ }
+}
+// Skip (Roly, 29 Nov): stop reading the narration out on this screen, now; the face stops talking.
+function stopVoice() {
+  V.queue = []; V.busy = false;
+  try { speechSynthesis.cancel(); } catch (e) { /* no voice */ }
+  if (V.el) { try { V.el.onended = null; V.el.onerror = null; V.el.pause(); } catch (e) { /* gone */ } }
+  face.quiet(); skipNow();
+}
+// Shown only while this screen is reading a narration out (or its face is mouthing one).
+function skipNow() { const b = document.getElementById('voice-skip'); if (b) b.hidden = !(V.busy || V.queue.length || face.state === 'talking'); }
+const skipBtn = () => h('button', { id: 'voice-skip', class: 'sm', hidden: true, title: 'Stop reading this narration aloud', onclick: stopVoice }, 'Skip ⏭');
+// How long the AI Director's replies are (brain/length.js): one button on every screen, shared by the table.
+const LEN_NEXT = { short: 'standard', standard: 'long', long: 'short' };
+const LEN_NAME = { short: 'Short', standard: 'Standard', long: 'Long' };
+function replyBtn() {
+  const l = LEN_NAME[S.replyLength] ? S.replyLength : 'standard';
+  return h('button', { class: `sm${l === 'standard' ? '' : ' go'}`, title: `How long the AI Director's replies are, for the whole table: tap for ${LEN_NAME[LEN_NEXT[l]].toLowerCase()}`, onclick: () => act({ type: 'reply.length', length: LEN_NEXT[l] }) }, `Replies: ${LEN_NAME[l]}`);
 }
 const readBtn = (text) => h('button', { title: 'Read aloud', onclick: () => { unlockAudio(); speak(text); } }, '🔊');
 
@@ -416,7 +434,7 @@ function playerStory() {
   ui.form.weapon = ui.form.weapon && weapons.some((w) => w.id === ui.form.weapon) ? ui.form.weapon : (weapons[0] || {}).id;
   ui.form.target = ui.form.target && foes.some((k) => k.id === ui.form.target) ? ui.form.target : (foes[0] || {}).id;
   return h('div', { class: 'view v-play' },
-    h('div', { class: 'card story-card' }, faceSlot('tiny', true), storyView(),
+    h('div', { class: 'card story-card' }, h('div', { class: 'row story-head' }, faceSlot('tiny', true), h('span', { class: 'grow' }), skipBtn(), replyBtn()), storyView(),
       h('div', { class: 'say-box' }, h('input', { id: 'say', placeholder: `What does ${c.name} do or say?`, value: ui.say, oninput: (e) => { ui.say = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') sendSay(); } }), h('button', { class: 'go', onclick: sendSay }, 'Say'))),
     h('div', { class: 'side' },
       mine.map((q) => { const sp = specFor(c, q.stat, q.skill); return h('div', { class: 'card roll-card req-card' }, h('h2', {}, `Roll ${statName(q.stat)}${q.skill ? ` + ${skillName(q.skill)}` : ''}`), h('small', {}, q.reason),
@@ -426,7 +444,8 @@ function playerStory() {
           h('button', { onclick: () => act({ type: 'roll.make', id: q.id, dice: String(ui.form[`own-${q.id}`] || '').match(/[+-]|\d+/g) || [] }) }, 'Use mine'))); }),
       rollCard(lastRoll),
       fightStrip(),
-      myTurn ? h('div', { class: 'card turn-now' }, h('h2', {}, 'Your turn'), h('small', {}, `${M.rules.combat.actionsPerTurn} action${M.rules.combat.actionsPerTurn > 1 ? 's' : ''} a turn. Used: ${S.fight.used || 0}. Your turn ends by itself after the last one.`),
+      S.fight && !myTurn ? h('div', { class: 'card', id: 'attack-card' }, h('h3', {}, 'Your attacks'), h('small', { class: 'dim' }, `Not your turn: ${nameOfKey(curKey())} is up. Your actions and movement come back when your turn starts.`)) : null,
+      myTurn ? h('div', { class: 'card turn-now', id: 'attack-card' }, h('h2', {}, 'Your turn'), h('small', { class: 'dim' }, 'Left this turn'), turnLeft(c), h('small', { class: 'dim' }, 'Your turn ends by itself after the last action.'),
         weapons.length && foes.length ? h('div', { class: 'row' }, h('select', { onchange: (e) => { ui.form.weapon = e.target.value; } }, weapons.map((w) => opt(w.id, `${w.name} (${w.weapon})`, w.id === ui.form.weapon))),
           h('select', { onchange: (e) => { ui.form.target = e.target.value; } }, foes.map((k) => opt(k.id, k.name, k.id === ui.form.target))),
           h('button', { class: 'go', onclick: () => act({ type: 'attack', charId: c.id, gearId: ui.form.weapon, target: ui.form.target }) }, 'Attack')) : null,
@@ -434,6 +453,18 @@ function playerStory() {
           h('button', { onclick: () => act({ type: 'brace', charId: c.id }) }, 'Brace'), h('button', { class: 'go', onclick: () => act({ type: 'fight.next' }) }, 'End my turn'))) : null,
       h('div', { class: 'card' }, h('h3', {}, 'The party'), partyList(true)),
       placeCard()));
+}
+// What the player still has this turn (Roly, 29 Nov): actions out of the game's actionsPerTurn, and squares
+// of movement, from the Engine's count for the turn (fight.used, fight.moved).
+function turnLeft(c) {
+  const max = Number(M.rules.combat.actionsPerTurn) || 1;
+  const acts = Math.max(0, max - (S.fight.used || 0));
+  const R = MAPE.mapRules(M);
+  const b = MAPE.budget(c, { speed: MAPE.speedOf(c, R), used: { moved: S.fight.moved || 0 }, stuck: R.stuck });
+  const chip = (ok, t) => h('span', { class: `pill${ok ? ' ok' : ' used'}` }, t);
+  return h('div', { class: 'row left-now' },
+    chip(acts > 0, acts > 0 ? `${acts} action${acts > 1 ? 's' : ''} (attack, ability or brace)` : 'no actions left'),
+    S.map && S.map.at && S.map.at[`char:${c.id}`] ? chip(b.left > 0, b.left > 0 ? `${b.left} square${b.left > 1 ? 's' : ''} of movement` : 'no movement left') : null);
 }
 async function sendSay() { const t = ui.say.trim(); if (!t) return; if (await act({ type: 'say', text: t })) { ui.say = ''; render(); } }
 function sheetView(c) {
@@ -479,7 +510,7 @@ function codeView() {
 }
 function tableView() {
   return h('div', { class: 'view v-table' },
-    h('div', { class: 'card story-card face-left' }, faceSlot('big'), storyView(true)),
+    h('div', { class: 'card story-card face-left' }, h('div', { class: 'face-col' }, faceSlot('big'), skipBtn(), replyBtn()), storyView(true)),
     h('div', { class: 'side' }, placeCard(), fightStrip(), rollCard(S.rolls.at(-1)), h('div', { class: 'card' }, h('h3', {}, 'The party'), partyList()), clocksQuests(), joinCard(),
       h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: ui.readAloud, onchange: (e) => { ui.readAloud = e.target.checked; store.set('read', ui.readAloud); unlockAudio(); } }), 'Read the Director aloud on this screen')));
 }
@@ -546,7 +577,7 @@ function hostPlay() {
         h('button', { onclick: async () => { if (ui.narrate.trim() && await act({ type: 'narrate', text: ui.narrate })) { ui.narrate = ''; render(); } } }, 'Narrate'))),
     h('div', { class: 'side' },
       proposalCard,
-      h('div', { class: 'card' }, h('div', { class: 'row' }, faceSlot('small'), h('h2', { class: 'grow' }, 'AI Director'), d && d.busy ? h('span', { class: 'pill acc' }, 'thinking…') : null),
+      h('div', { class: 'card' }, h('div', { class: 'row' }, faceSlot('small'), h('h2', { class: 'grow' }, 'AI Director'), d && d.busy ? h('span', { class: 'pill acc' }, 'thinking…') : null, replyBtn()),
         h('div', { class: 'row' }, h('select', { onchange: (e) => act({ type: 'director.mode', mode: e.target.value }) }, opt('off', 'Off: I run the table', S.director.mode === 'off'), opt('approve', 'Co-pilot: I approve each turn', S.director.mode === 'approve'), opt('auto', 'On: answers every player', S.director.mode === 'auto'))),
         h('div', { class: 'row' }, h('input', { id: 'host-note', class: 'grow', placeholder: 'A word to the Director (optional)', value: ui.hostNote, oninput: (e) => { ui.hostNote = e.target.value; } }),
           h('button', { class: 'go', onclick: async () => { const r = await post('/api/director', { reason: 'The host asks you to continue.', hostNote: ui.hostNote }); if (!r.ok) toast(r.error); ui.hostNote = ''; } }, 'Director, go')),
@@ -973,7 +1004,14 @@ if (ROLE !== 'host') initScene({ store });
     const asked = ROLE === 'player' && me() ? S.requests.find((q) => q.charId === me().id && !ui.seenReq[q.id]) : null;
     if (ROLE === 'player') for (const q of S.requests) ui.seenReq[q.id] = true;
     if (asked && ui.reqReady) ui.tab = 'story';
+    // A fight, or the player's turn in one, brings their screen to the Story tab's attack panel (Roly, 29 Nov).
+    if (ROLE === 'player' && me()) {
+      const fightNow = !!S.fight; const mineNow = fightNow && curKey() === `char:${me().id}`;
+      if ((fightNow && !ui.wasFight) || (mineNow && !ui.wasMine)) { ui.tab = 'story'; ui.focusAttack = true; }
+      ui.wasFight = fightNow; ui.wasMine = mineNow;
+    }
     render(); speakNew(); faceReacts();
+    if (ui.focusAttack) { const card = document.getElementById('attack-card'); if (card) { ui.focusAttack = false; card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
     if (ROLE !== 'host') { scene(); artOverlay(); }
     if (asked && ui.reqReady) requestAlert(asked);
     ui.reqReady = true; // not for the rolls already waiting when this screen opened: only the card shows those

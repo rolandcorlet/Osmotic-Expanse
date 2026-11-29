@@ -135,6 +135,11 @@ main > .view { flex: 1; min-height: 0; display: grid; gap: 12px; }
 
 /* Co-pilot: the Director's turn waiting for the host. */
 .pill.warn { color: var(--warn-c); border-color: var(--warn-c); }
+/* What is left of the player's turn: what is used is struck through. The table's face with its buttons under it. */
+.pill.used { color: var(--faint); text-decoration: line-through; opacity: .75; }
+.left-now { gap: 6px; }
+.face-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.story-head { gap: 6px; flex: none; }
 .warn-t { color: var(--warn-c); }
 .card.proposal { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .card.proposal textarea { width: 100%; resize: vertical; min-height: 90px; }

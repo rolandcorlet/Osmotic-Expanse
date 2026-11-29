@@ -12,6 +12,7 @@ import { initScene, updateScene, rollD20, effectsMode, setEffects } from './scen
 import { vial, gems, sigil, seal, satchel, levelReady, levelFlash } from './flair.js';
 import { glossyHtml, initWords } from './words.js';
 import { createFace, setTabIcon } from './avatar.js';
+import * as MAPE from '/engine/map.js';
 
 // ------------------------------------------------------------------ basics
 const path = location.pathname.replace(/\/+$/, '') || '/';
@@ -217,6 +218,12 @@ function onState(data) {
   } else if (!last) ui.lastRollId = '';
   const p = myPc();
   let asked = null;
+  // A fight, or the player's turn in one, brings their screen to the attack panel (Roly, 29 Nov).
+  if (role === 'player' && p) {
+    const fightNow = !!state.fight; const mineNow = myTurn();
+    if ((fightNow && !ui.wasFight) || (mineNow && !ui.wasMine)) { ui.tab = 'play'; ui.focusAttack = true; }
+    ui.wasFight = fightNow; ui.wasMine = mineNow;
+  }
   if (role === 'player' && p) for (const q of state.requests) if (q.pcId === p.id && !ui.seenReq[q.id]) { ui.seenReq[q.id] = true; if (ui.tab !== 'play') { ui.tab = 'play'; } buzz(); asked = q; }
   const prop = state.director && state.director.proposal;
   if (prop && prop.id !== ui.dir.editId) { ui.dir.edit = prop.narration; ui.dir.editId = prop.id; }
@@ -332,6 +339,7 @@ function render() {
   patch($('#main'), mainHtml());
   if (face) { face.place($('.dface-slot')); faceWordNow(); }
   watchRequest();
+  if (ui.focusAttack) { const c = document.getElementById('attack-card'); if (c) { ui.focusAttack = false; c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
 }
 
 function mainHtml() {
@@ -425,9 +433,24 @@ function storyCard({ n = 60, title = 'The story', input = '', fill = true, face:
     return `<div class="ev${e.roll ? ' roll' : ''}">${esc(e.text)}</div>`;
   }).join('');
   const head = faceSize === 'tiny' && face ? `<span class="face-head"><span class="dface-slot tiny"></span><span class="face-word"><b>${title}</b><small class="dim" id="face-word"></small></span></span>` : title;
-  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right"><button class="chip${ui.readAloud ? ' on' : ''}" data-act="readaloud" title="Read each new narration aloud on this device">${ui.readAloud ? 'Reading aloud' : 'Read aloud'}</button></span></h3>
+  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right">${role === 'player' || role === 'table' ? '<button class="chip warn" data-act="voice.skip" id="voice-skip" hidden title="Stop reading this narration aloud">Skip ⏭</button>' : ''}${replyChip()}<button class="chip${ui.readAloud ? ' on' : ''}" data-act="readaloud" title="Read each new narration aloud on this device">${ui.readAloud ? 'Reading aloud' : 'Read aloud'}</button></span></h3>
     ${faceSize === 'big' && face ? '<div class="face-row"><div class="dface-slot big"></div>' : ''}<div class="scroll story${role === 'player' || role === 'table' ? ' journal' : ''}" data-stick="story" style="flex:1">${html || `<div class="empty">The story has not begun. ${LOCAL ? 'Narrate or note what happens below; it becomes the session log.' : role === 'host' ? 'Take a turn on the Director tab, or narrate the opening yourself.' : 'Waiting for the Dungeon Master.'}</div>`}</div>${faceSize === 'big' && face ? '</div>' : ''}${input}</section>`;
 }
+
+// How long the AI Director's replies are (brain/length.js): one button on every screen, shared by the table.
+const LEN_NEXT = { short: 'standard', standard: 'long', long: 'short' };
+const LEN_NAME = { short: 'Short', standard: 'Standard', long: 'Long' };
+function replyChip() {
+  if (LOCAL || !state) return '';
+  const l = LEN_NAME[state.replyLength] ? state.replyLength : 'standard';
+  return `<button class="chip${l === 'standard' ? '' : ' on'}" data-act="reply.len" title="How long the AI Director's replies are, for the whole table: tap for ${LEN_NAME[LEN_NEXT[l]].toLowerCase()}">Replies: ${LEN_NAME[l]}</button>`;
+}
+// The Skip button shows only while this screen is reading a narration out (or its face is mouthing one).
+function skipNow() {
+  const b = document.getElementById('voice-skip');
+  if (b) b.hidden = !(V.playing || V.q.length || (face && face.state === 'talking'));
+}
+setInterval(skipNow, 400);
 
 // ------------------------------------------------------------------ colours
 const DEFAULTS = { '--bg': '#14110e', '--panel': '#1e1a16', '--panel2': '#29231d', '--line': '#3d342b', '--ink': '#efe6d8', '--dim': '#b2a38f', '--faint': '#7d705f', '--accent': '#d4a84a', '--ok': '#6fbf73', '--no': '#e0675c', '--warn-c': '#e09a4a', '--input': '#110e0b', '--btn': '#332b23',
@@ -789,16 +812,38 @@ function fightCard() {
       const initCell = role === 'host' ? `<input type="number" class="in" style="width:52px;min-height:26px;padding:2px 4px" data-init="${o.key}" value="${o.init ?? ''}" title="Initiative (type the number rolled at the table)">` : `<span class="in">${kind === 'pc' ? o.init ?? '' : ''}</span>`;
       return `<div class="o${o.key === cur ? ' now' : ''}${dead ? ' dead' : ''}${kind === 'foe' ? ' enemy' : ''}">${initCell}<span class="nm grow">${esc(x.name)}</span><span class="small dim">${esc(hp)}</span>${(x.conds || []).length ? `<span class="small" style="color:var(--warn-c)">${esc(x.conds.join(', '))}</span>` : ''}</div>`;
     }).join('')}</div>
-    ${myTurn() ? `<div class="row"><span class="small dim">Action ${state.fight.used.action ? '✓ used' : 'ready'} · Bonus ${state.fight.used.bonus ? '✓ used' : 'ready'}</span><button class="btn primary grow" data-act="endturn">End my turn</button></div>` : ''}
+    ${myTurn() ? '<div class="row"><button class="btn primary grow" data-act="endturn">End my turn</button></div>' : ''}
     ${role === 'host' ? '<div class="row"><button class="btn primary grow" data-act="fight.next">Next turn</button><button class="btn danger" data-act="fight.end">End fight</button></div>' : ''}</section>`;
 }
+// What the player still has this turn (Roly, 29 Nov): the action (with Extra Attack, the attacks left in it),
+// the bonus action, the movement and the reaction, from the Engine's count for the turn (fight.used).
+function turnLeft(p) {
+  const f = state.fight;
+  if (!f || f.phase !== 'turns' || !p || curKey() !== `pc:${p.id}`) return [];
+  const u = f.used || {};
+  const per = 1 + (p.extraAttacks || 0);
+  const out = [];
+  if (!u.action) out.push([true, per > 1 ? `1 action: ${per} attacks or a spell` : '1 action: an attack or a spell']);
+  else if ((u.attacks || 0) > 0 && u.attacks < per) out.push([true, `${per - u.attacks} more attack${per - u.attacks > 1 ? 's' : ''} in your action`]);
+  else out.push([false, 'action used']);
+  out.push(u.bonus ? [false, 'bonus action used'] : [true, '1 bonus action']);
+  const b = MAPE.budget(p, { speed: MAPE.speedOf(p), used: u });
+  out.push(b.left > 0 ? [true, `${b.left} ft of movement`] : [false, 'no movement left']);
+  out.push(u.reaction ? [false, 'reaction used'] : [true, '1 reaction']);
+  return out;
+}
+const turnLeftHtml = (p) => { const l = turnLeft(p); return l.length ? `<div class="chips left-now" title="What you have left this turn">${l.map(([ok, t]) => `<span class="chip${ok ? ' ok' : ' used'}">${esc(t)}</span>`).join('')}</div>` : ''; };
 function actionsCard(p) {
   if (!p || p.dead || p.hp <= 0) return '';
   const foes = foesHere().filter((f) => !f.dead && !f.hidden);
   const tgt = ui.target && foes.some((f) => `foe:${f.id}` === ui.target) ? ui.target : foes[0] ? `foe:${foes[0].id}` : '';
   const atkBtns = p.attacks.map((a) => `<button class="btn" data-act="attack" data-pc="${p.id}" data-a="${a.id}">${esc(a.name)} <span class="small" style="opacity:.75">${sg(a.hit)} · ${esc(a.dmg)}</span></button>`).join('');
   const smiteSlots = p.cls === 'paladin' && p.cast ? p.cast.slots.map((x, k) => ({ l: k + 1, left: x[0] - x[1] })).filter((x) => x.left > 0) : [];
-  return `<section class="card"><h3>Attack</h3>
+  const f = state.fight;
+  const mine = myTurn();
+  const wait = f && f.phase === 'turns' && !mine ? `<div class="small dim">Not your turn: ${esc(nameOfKey(curKey()))} is acting. Your action, bonus action and movement come back when your turn starts.</div>` : '';
+  return `<section class="card${mine ? ' ask turn' : ''}" id="attack-card"><h3>${f ? 'Your attacks' : 'Attack'}${mine ? '<span class="right"><span class="chip ok">Your turn</span></span>' : ''}</h3>
+    ${mine ? `<div class="fl dim small">Left this turn</div>${turnLeftHtml(p)}` : wait}
     ${foes.length ? `<div class="chips">${foes.map((f) => `<button class="chip${`foe:${f.id}` === tgt ? ' on' : ''}" data-act="target" data-ref="foe:${f.id}">⚔ ${esc(f.name)} <span class="faint">${esc(f.health || '')}${mapFeet(`foe:${f.id}`)}</span></button>`).join('')}</div>` : '<div class="small faint">No monster on the table: the roll shows your total to hit and the damage, and the DM says whether it lands.</div>'}
     <div class="row">${atkBtns}</div>
     <div class="row">
@@ -831,11 +876,11 @@ function playHtml() {
   const lvl = canLevel(p) ? '<section class="card ask lvl-glow"><h3>Level up!</h3><div>You have enough experience for the next level.</div><button class="btn primary" data-act="tab" data-t="build">Level up now</button></section>' : '';
   return `<div class="lay-two">
     <div class="col">${reqs.map((q) => requestCard(q, p)).join('')}${storyCard({ input: sayBox(), face: 'tiny' })}</div>
-    <div class="col scroll" data-scroll="play2">${lvl}${fightCard()}${clocksCard()}
+    <div class="col scroll" data-scroll="play2">${lvl}${fightCard()}${state.fight ? actionsCard(p) : ''}${clocksCard()}
       ${p ? `<section class="card"><h3><span class="row nw" style="gap:0">${sigil(p.clsName, { title: `${p.raceName || ''} ${p.clsName || ''}`.trim() })}${esc(p.name)}</span><span class="right"><span class="chip">AC ${p.ac}</span><span class="chip">${p.hp}/${p.maxHp} hp${p.tempHp ? ` +${p.tempHp}` : ''}</span></span></h3>${vial(`hp:${p.id}`, p.hp / Math.max(1, p.maxHp), { title: `${p.hp} of ${p.maxHp} hit points` })}${deathHtml(p)}${condControls(p)}
         ${p.cast && p.cast.slots.some((x) => x[0]) ? gems(`slots:${p.id}`, p.cast.slots.map(([m, u], k) => ({ label: R.ordinal(k + 1), max: m, used: u })), { title: 'Spell slots: lit ones are ready' }) : ''}</section>` : ''}
       ${state.loot.length ? `<section class="card"><h3>Party loot<span class="right small dim">take it on your sheet</span></h3>${satchel('loot', state.loot)}</section>` : ''}
-      ${actionsCard(p)}
+      ${state.fight ? '' : actionsCard(p)}
       ${p && p.cast ? `<section class="card"><h3>Quick spells<span class="right"><button class="btn sm" data-act="tab" data-t="spells">All spells</button></span></h3>${castable(p).filter((s) => s.level === 0 || s.attack || s.save || s.heal || s.dmgSlot).slice(0, 8).map((s) => spellCard(s, { cast: castControls(p, s) })).join('')}</section>` : ''}
       ${partyMini()}
     </div></div>`;
@@ -1751,6 +1796,8 @@ function spellsCtx(ctx) { return ctx === 'lvl' ? ui.lvl.spells : (ui.build.spell
 const ACT = {
   'sheet.print': (d) => printSheet(state.pcs[d.pc]),
   tab: (d) => { ui.tab = d.t; if (d.t !== 'build') ui.lvl = { asi: { a: '', b: '' }, subclass: '', spells: null }; },
+  'reply.len': () => send({ type: 'reply.length', length: LEN_NEXT[LEN_NAME[state.replyLength] ? state.replyLength : 'standard'] }),
+  'voice.skip': () => { stopVoice(); if (face) face.quiet(); skipNow(); },
   readaloud: () => { ui.readAloud = !ui.readAloud; store.set('dnd.read', ui.readAloud ? 'on' : 'off'); if (!ui.readAloud) stopVoice(); else { V.blocked = false; pumpVoice(); } },
   talk: () => talk(),
   // Yes starts listening at once (27 Nov: it only closed the question, so Talk had to be pressed again).
@@ -2156,11 +2203,14 @@ function splitSentences(text) {
 function setFace() { /* the voice calls face.speak for each sentence it says (speakBrowser, playClip) */ }
 function faceFollows() {
   if (!face || V.playing || V.q.length) return;
-  if (face.state === 'talking') face.quiet();
+  // The voice has finished: the face stops talking. A face miming the narration (no voice on this screen)
+  // stops by itself when the words run out, so it is left alone (it used to be stopped at once).
+  if (face.state === 'talking' && V.voiced) face.quiet();
+  V.voiced = false;
   face.think(!!(state && state.director && state.director.thinking));
 }
 const FACE_WORDS = { thinking: 'thinking…', talking: 'speaking', listening: 'listening', idle: '' };
-function faceWordNow() { const el = document.getElementById('face-word'); if (el && face) el.textContent = FACE_WORDS[face.state] ?? ''; }
+function faceWordNow() { const el = document.getElementById('face-word'); if (el && face) el.textContent = FACE_WORDS[face.state] ?? ''; skipNow(); }
 setInterval(faceWordNow, 500);
 let faceSeen = null;
 function faceReacts() {
@@ -2254,6 +2304,7 @@ function pumpVoice() {
   const item = V.q.shift();
   if (!item) { faceFollows(); return; }
   V.playing = true;
+  V.voiced = true;
   setFace('speak');
   const done = () => { V.playing = false; pumpVoice(); };
   if (item.clip) playClip(item, done); else speakBrowser(item.text, done);

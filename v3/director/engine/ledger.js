@@ -197,7 +197,7 @@ export function apply(state, action, ctx) {
   const h = HANDLERS[action.type];
   if (!h) throw new RuleError(`Unknown action "${action.type}".`);
   if (h.host && ctx.role !== 'host') throw new RuleError('Only the host can do that.');
-  if (ctx.role === 'table') throw new RuleError('The table screen only watches.');
+  if (ctx.role === 'table' && !h.table) throw new RuleError('The table screen only watches.');
   const s = clone(state);
   s.seq += 1;
   if (!s.story) s.story = []; // sessions saved before the story existed
@@ -1726,6 +1726,18 @@ const HANDLERS = {
       if (p.agreed) return;
       p.agreed = true;
       say(s, ctx, `${p.name} has read session zero and is ready.`, 'table');
+    },
+  },
+  // How long the AI Director's replies are (brain/length.js reads it): anyone at the table may choose.
+  'reply.length': {
+    table: true, // the table screen may choose too
+    run(s, a, ctx) {
+      const names = { short: 'Short', standard: 'Standard', long: 'Long' };
+      if (!names[a.length]) throw new RuleError('Replies are short, standard or long.');
+      if ((s.replyLength || 'standard') === a.length) return;
+      s.replyLength = a.length;
+      const p = ctx.pid && s.players[ctx.pid];
+      say(s, ctx, `${ctx.role === 'host' ? 'The host' : p ? p.name : 'The table'} asked for ${names[a.length].toLowerCase()} replies from the Director.`, 'table');
     },
   },
   join: {

@@ -240,10 +240,18 @@ function onState(data) {
     const prop = state.director && state.director.proposal;
     if (prop && prop.id !== ui.dir.editId) { ui.dir.edit = prop.narration; ui.dir.editId = prop.id; }
     if (state.director && state.director.provider && state.director.provider !== ui.dir.urlFor) { ui.dir.url = state.director.url || ''; ui.dir.urlFor = state.director.provider; ui.dir.key = ''; }
+    // A fight, or the player's turn in one, brings their screen to the Pulse War panel (Roly, 29 Nov).
+    if (role === 'player' && myId) {
+      const fightNow = !!state.fight; const a = fightNow && state.fight.actors ? state.fight.actors[`org:${myId}`] : null;
+      const mineNow = !!(a && a.status === 'acting');
+      if ((fightNow && !ui.wasFight) || (mineNow && !ui.wasMine)) { ui.tab = 'play'; ui.focusAttack = true; }
+      ui.wasFight = fightNow; ui.wasMine = mineNow;
+    }
     voiceFollows();
     faceReacts();
     waterFollows();
     render();
+    if (ui.focusAttack) { const c = document.getElementById('attack-card'); if (c) { ui.focusAttack = false; c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
     // Ready to grow for the first time: a golden flare (flair.js), once.
     const mineNow = role === 'player' ? mine() : null;
     if (mineNow && levelReady(`grow:${mineNow.id}`, mineNow.growTo > mineNow.level)) levelFlash('Ready to grow!');
@@ -762,7 +770,7 @@ function storyCard({ fill = false, input = '', n = 40, title = 'The story', face
   // While the Director thinks, its organism churns at the foot of the story where its words will land.
   const thinkRow = d.on && d.thinking ? `<div class="st dir thinking" role="status">${miniFace()}<span class="dim">The Director is thinking<span class="dots"><i>.</i><i>.</i><i>.</i></span></span></div>` : '';
   const head = faceSize === 'tiny' && face ? `<span class="face-head"><span class="dface-slot tiny"></span><span class="face-word"><b>${esc(title)}</b><small class="dim" id="face-word"></small></span></span>` : esc(title);
-  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right">${(d.on || (state.story || []).some((e) => e.kind === 'narration')) && (canSpeakLocal() || serverVoice()) ? `<button class="chip${speakOn() ? ' on' : ''}" data-act="speak" title="Read the Director's narration aloud on this screen">${V.blocked ? 'Tap to start the voice' : speakOn() ? 'Voice on' : 'Voice off'}</button>` : ''}${d.on ? `<span class="chip${d.thinking ? ' on thinkchip' : ''}">${d.thinking ? `${miniFace()}Thinking…` : 'AI Director'}</span>` : ''}</span></h3>
+  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right">${role === 'player' || role === 'table' ? '<button class="chip warn" data-act="voice.skip" id="voice-skip" hidden title="Stop reading this narration aloud">Skip ⏭</button>' : ''}${role === 'table' ? '' : replyChip()}${(d.on || (state.story || []).some((e) => e.kind === 'narration')) && (canSpeakLocal() || serverVoice()) ? `<button class="chip${speakOn() ? ' on' : ''}" data-act="speak" title="Read the Director's narration aloud on this screen">${V.blocked ? 'Tap to start the voice' : speakOn() ? 'Voice on' : 'Voice off'}</button>` : ''}${d.on ? `<span class="chip${d.thinking ? ' on thinkchip' : ''}">${d.thinking ? `${miniFace()}Thinking…` : 'AI Director'}</span>` : ''}</span></h3>
     <div class="story${fill ? ' scroll' : ' scroll short'}${role === 'host' ? '' : ' journal'}" data-scroll="story">${thinkRow}${rows || (thinkRow ? '' : '<div class="empty">Nothing has been said yet.</div>')}</div>
     ${input}</section>`;
 }
@@ -1051,6 +1059,21 @@ function hostSeatsCard() {
   if (!rows && !people) return '';
   return `<section class="card seats-card"><h3>Players and stand-ins</h3>${people ? `<div class="fl dim small">AT THE TABLE</div><div class="seats">${people}</div>` : ''}${rows ? `${people ? '<div class="fl dim small">BODIES</div>' : ''}<div class="seats">${rows}</div>` : ''}</section>`;
 }
+
+// How long the AI Director's replies are (brain/length.js): one button on every screen, shared by the table.
+const LEN_NEXT = { short: 'standard', standard: 'long', long: 'short' };
+const LEN_NAME = { short: 'Short', standard: 'Standard', long: 'Long' };
+function replyChip() {
+  if (!state) return '';
+  const l = LEN_NAME[state.replyLength] ? state.replyLength : 'standard';
+  return `<button class="chip${l === 'standard' ? '' : ' on'}" data-act="reply.len" title="How long the AI Director's replies are, for the whole table: tap for ${LEN_NAME[LEN_NEXT[l]].toLowerCase()}">Replies: ${LEN_NAME[l]}</button>`;
+}
+// The Skip button shows only while this screen is reading a narration out (or its face is mouthing one).
+function skipNow() {
+  const b = document.getElementById('voice-skip');
+  if (b) b.hidden = !(V.playing || V.q.length || (face && face.state === 'talking'));
+}
+setInterval(skipNow, 400);
 
 // ------------------------------------------------------------------ story seeds
 // The host's own story material for ad-lib (Roly, 19 Nov), in the layout engine/seeds.js reads: type
@@ -1409,6 +1432,8 @@ function playHtml(o) {
   for (const q of incoming) out.push(incomingCard(q, o));
   for (const q of myAsks) out.push(askCard(q));
   if (o.growTo > o.level && !state.fight) out.push(growHtml(ui, o).replace('class="card grow-card', 'class="card grow-card lvl-glow'));
+  // In a fight the Pulse War panel comes first, under anything asked of you (Roly, 29 Nov).
+  if (state.fight) out.push(fightCard(o));
   out.push(bodyCard(o));
   const share = shareCard(o);
   if (share) out.push(share);
@@ -1440,7 +1465,6 @@ function playHtml(o) {
   const card = show ? resultCard(show, { title: show.whoId === o.id ? 'Your last roll' : 'Last roll' }) : '';
   const justNow = show && show.seq >= state.seq - 1;
   if (card && (justNow || !state.fight)) out.push(card);
-  if (state.fight) out.push(fightCard(o));
   if (card && !justNow && state.fight) out.push(card);
   return out.join('');
 }
@@ -1530,9 +1554,16 @@ function fightCard(o) {
       <div class="row">${R.BANDS.map((b) => `<button class="chip" data-act="act" data-a="drift" data-band="${b.name}">${b.name}</button>`).join('')}<button class="chip" data-act="act" data-a="drift">just Drift</button><button class="btn ghost sm" data-act="drift.cancel">Cancel</button></div></div>`;
   }
   const fallen = Object.values(state.organisms).filter((x) => x.dormant && x.id !== o.id);
-  return `<section class="card">
+  // What is left this turn, in what the PP buys (Roly, 29 Nov).
+  const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+  const strikeN = minStrike === 99 ? 0 : Math.floor(a.pp / minStrike);
+  const burstMin = known.length ? Math.min(...known.map((x) => x.pp)) : 3;
+  const left = canAct && !o.dormant ? [[strikeN > 0, strikeN > 0 ? many(strikeN, 'Strike', 'Strikes') : 'no Strike'], [a.pp > 0, a.pp > 0 ? many(a.pp, 'Drift (a move)', 'Drifts (moves)') : 'no movement'], [a.pp >= burstMin, a.pp >= burstMin ? many(Math.floor(a.pp / burstMin), 'Burst', 'Bursts') : 'no Burst'], [!!a.reserve || a.pp >= 1, a.reserve ? 'Reserve held' : 'Reserve: 1 PP']] : [];
+  const leftHtml = left.length ? `<div class="fl dim small">Left this turn: ${a.pp} PP, enough for up to</div><div class="chips left-now">${left.map(([ok, t]) => `<span class="chip${ok ? ' ok' : ' used'}">${esc(t)}</span>`).join('')}</div>` : '';
+  return `<section class="card${a.status === 'acting' ? ' ask turn' : ''}" id="attack-card">
     <h3>Pulse War · Cycle ${f.cycle}<span class="right big">${pips(waiting ? 0 : a.pp, a.ppMax, waiting)}<b>${waiting ? '' : `${a.pp} PP`}</b></span></h3>
     ${banner}
+    ${leftHtml}
     <div class="tiles"><div class="tile${o.mi <= o.miMax / 3 ? ' bad' : ''}"><div class="tl">MI</div><div class="tv">${o.mi}<small>/${o.miMax}</small></div></div>
       <div class="tile"><div class="tl">ATP</div><div class="tv">${o.atp}<small>/${o.atpMax}</small></div></div>
       <div class="tile${o.stress >= 5 ? ' bad' : o.stress >= 3 ? ' warn' : ''}"><div class="tl">Stress</div><div class="tv">${o.stress}<small>/8</small></div></div>
@@ -1584,7 +1615,7 @@ function tableHtml() {
     ${(state.story || []).length || (state.director || {}).on ? storyCard({ fill: true }) : `<section class="card fill"><h3>What happened</h3><div class="scroll" data-scroll="log">${logHtml(30)}</div></section>`}`;
   return `<div class="lay-table">
     <div class="col" style="grid-template-rows:minmax(0,1fr) auto">${sceneCard({ full: true })}
-      <section class="card"><div class="dface-slot big"></div>${joinLines() || `<div class="row"><span class="dim small">Players join at</span><b style="font-family:var(--mono)">${esc(join)}</b></div>`}</section></div>
+      <section class="card"><div class="dface-slot big"></div><div class="row" style="justify-content:center">${replyChip()}</div>${joinLines() || `<div class="row"><span class="dim small">Players join at</span><b style="font-family:var(--mono)">${esc(join)}</b></div>`}</section></div>
     <div class="col" style="grid-template-rows:auto minmax(0,1fr)">${bandMap()}
       <div class="scroll" data-scroll="mid" style="display:flex;flex-direction:column;gap:12px">${waiting ? `<section class="card ask"><h3>Waiting for dice</h3>${waiting}</section>` : ''}${last ? resultCard(last, { big: true }) : '<section class="card"><h3>Last roll</h3><div class="empty">No dice yet.</div></section>'}</div></div>
     <div class="col" style="display:flex;flex-direction:column">${clocksCard()}${right}</div>
@@ -2003,6 +2034,8 @@ const ACT = {
   'h.zero': () => send({ type: 'zero.set', pauseWord: ui.zero.pauseWord || undefined, tone: ui.zero.tone }),
   'p.harvest': (d) => send({ type: 'harvest', organismId: d.org, cid: d.id || null }),
   'rolls.mine': () => { ui.rollsMine = !ui.rollsMine; },
+  'reply.len': () => send({ type: 'reply.length', length: LEN_NEXT[LEN_NAME[state.replyLength] ? state.replyLength : 'standard'] }),
+  'voice.skip': () => { stopVoice(); if (face) face.quiet(); skipNow(); },
   speak: () => {
     const was = speakOn();
     store.set(speechOutKey, was ? '0' : '1');
@@ -2375,11 +2408,14 @@ function miniFace() {
 function setFace() { /* the voice calls face.speak for each sentence it says */ }
 function faceFollows() {
   if (!face || V.playing || V.q.length) return;
-  if (face.state === 'talking') face.quiet();
+  // The voice has finished: the face stops talking. A face miming the narration (no voice on this screen)
+  // stops by itself when the words run out, so it is left alone (it used to be stopped at once).
+  if (face.state === 'talking' && V.voiced) face.quiet();
+  V.voiced = false;
   face.think(!!(state && state.director && state.director.thinking));
 }
 const FACE_WORDS = { thinking: 'thinking…', talking: 'speaking', listening: 'listening', idle: '' };
-function faceWordNow() { const el = document.getElementById('face-word'); if (el && face) el.textContent = FACE_WORDS[face.state] ?? ''; }
+function faceWordNow() { const el = document.getElementById('face-word'); if (el && face) el.textContent = FACE_WORDS[face.state] ?? ''; skipNow(); }
 setInterval(faceWordNow, 500);
 // What the Engine says happened (a Pulse War, a Gleam, a body dissolving): a mood on the face for a moment.
 let faceSeen = null;
@@ -2472,6 +2508,7 @@ function pumpVoice() {
   const item = V.q.shift();
   if (!item) { faceFollows(); return; }
   V.playing = true;
+  V.voiced = true;
   setFace('speak');
   const done = () => { V.playing = false; pumpVoice(); };
   if (item.clip) playClip(item, done); else speakBrowser(item.text, done);

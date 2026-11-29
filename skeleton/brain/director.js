@@ -11,6 +11,7 @@ import { rulesAt, ruleWords } from '../engine/triggers.js';
 import * as SEEDS from '../engine/seeds.js';
 import { glossaryOf, glossInline, wordsUsed, wordsBrief } from '../engine/words.js';
 import { dropForeign } from './foreign.js';
+import { lengthLine, wordLimit, lengthWords } from './length.js';
 
 const TEMPLATE = readFileSync(new URL('./instructions.md', import.meta.url), 'utf8');
 const MAX_STEPS = 14;
@@ -98,6 +99,7 @@ export function briefing(s, mod, { reason = '', hostNote = '', lastSeq = -1, cha
   L.push(...wordsBrief(s, glossaryOf(mod), here));
   if (hostNote) L.push(`\nTHE HOST ASKS: ${hostNote}`);
   L.push(`\nNOW: ${reason || 'Continue the scene.'}`);
+  if (lengthLine(s)) L.push(`\n${lengthLine(s)}`);
   return L.join('\n');
 }
 
@@ -167,7 +169,7 @@ export function travelledInWords(text, s, mod) {
 export function checkNarration(text, s, mod) {
   const flags = [];
   const words = text.split(/\s+/).filter(Boolean).length;
-  if (words > 140) flags.push({ kind: 'style', text: `Long: ${words} words.` });
+  if (words > wordLimit(s, 140)) flags.push({ kind: 'style', text: `Long: ${words} words.` });
   if (!/\?\s*["'’”]?\s*$/.test(text.trim())) flags.push({ kind: 'style', text: 'Does not end on a question.' });
   if (LEAK.test(text)) flags.push({ kind: 'leak', text: `Names the machinery or a hidden number ("${(text.match(LEAK) || [''])[0]}").` });
   if (/[*#]{2,}|^\s*[-*] /m.test(text)) flags.push({ kind: 'style', text: 'Uses formatting.' });
@@ -257,7 +259,7 @@ export async function directorTurn({ state, mod, provider, rng, now = 0, reason 
   // One rewrite before anyone sees it.
   if (flags.length) {
     try {
-      const fix = await chat.send(`Rewrite your whole reply: ${flags.map((f) => f.text).join(' ')} Keep the same events, plain text, two to five sentences, ending on one question to one named character. Do not call any tools.`);
+      const fix = await chat.send(`Rewrite your whole reply: ${flags.map((f) => f.text).join(' ')} Keep the same events, plain text, ${lengthWords(T.state, 'two to five sentences')}, ending on one question to one named character. Do not call any tools.`);
       usage.in += fix.usage.in; usage.out += fix.usage.out;
       const text = dropForeign(String(fix.text || '').trim());
       if (text && !(fix.calls || []).length) {
