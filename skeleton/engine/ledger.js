@@ -49,6 +49,7 @@ export function apply(state, action, ctx) {
   const c = { ...ctx, events: [] };
   const asked = new Set((state.requests || []).map((q) => q.id));
   h(s, action, c);
+  try { fightParty(s, c); } catch (e) { if (!(e instanceof RuleError)) throw e; }
   endSpentTurn(state, s, c);
   // The adventure's own rules (engine/triggers.js), after every change. They never stop the game.
   try { runRules(s, c); } catch (e) { if (!(e instanceof RuleError)) throw e; }
@@ -389,6 +390,49 @@ function live(s, key) {
   const o = kind === 'char' ? s.chars[id] : s.creatures[id];
   return o && !o.down && !o.gone && !o.hidden;
 }
+// Who takes turns in a fight (Roly, 29 Nov: a character whose player had left kept getting turns, and the
+// fight stalled on them): a character played by someone seated at the table. Nobody plays a character with
+// no player in a fight here, so they follow the party and sit out fights until someone takes them over.
+export const atTable = (s, ch) => !!(ch && ch.playerId && s.players[ch.playerId]);
+// Take someone out of the turn order and keep the turn right: one before the turn moves it back a place;
+// the one whose turn it is passes it on to the next (a new round when the order wraps).
+function dropFromOrder(s, ctx, key) {
+  const f = s.fight;
+  if (!f) return;
+  const i = f.order.findIndex((o) => o.key === key);
+  if (i < 0) return;
+  const wasNow = i === f.turn;
+  f.order.splice(i, 1);
+  if (!f.order.length) { s.fight = null; return; }
+  if (i < f.turn) f.turn -= 1;
+  else if (wasNow) {
+    f.turn = i - 1;
+    advance(s, ctx);
+    story(s, ctx, 'event', `${nameOf(s, currentKey(s))} is up (round ${f.round}).`, 'Engine', { quiet: true });
+  }
+  if (f.turn >= f.order.length) f.turn = 0;
+}
+// After every change: the party in the fight is the party at the table. A character whose player left sits
+// out; one who comes to the table in the middle of a fight joins it, after whoever is acting now.
+function fightParty(s, ctx) {
+  const f = s.fight;
+  if (!f) return;
+  for (const o of [...f.order]) {
+    if (!o.key.startsWith('char:')) continue;
+    const ch = s.chars[o.key.slice(5)];
+    if (ch && atTable(s, ch)) continue;
+    dropFromOrder(s, ctx, o.key);
+    if (ch) story(s, ctx, 'event', `${ch.name} has nobody at the table to play them, so they sit out the fight.`, 'Engine');
+    if (!s.fight) return;
+  }
+  for (const ch of Object.values(s.chars)) {
+    if (ch.down || !atTable(s, ch) || f.order.some((o) => o.key === keyOf('char', ch.id))) continue;
+    const ini = ctx.mod.rules.initiative;
+    const r = rollSpec(ctx.mod, ctx, poolFor(ctx.mod, ch, ini.stat, ini.skill || ''), 0);
+    f.order.push({ key: keyOf('char', ch.id), init: r.margin }); // last in the order: their first turn comes this round
+    story(s, ctx, 'event', `${ch.name} joins the fight.`, 'Engine');
+  }
+}
 function advance(s, ctx) {
   const f = s.fight;
   for (let i = 0; i < f.order.length; i++) {
@@ -479,7 +523,7 @@ H['player.remove'] = (s, a, ctx) => {
   const ch = p.charId && s.chars[p.charId];
   if (ch && ch.playerId === p.id) ch.playerId = null;
   delete s.players[p.id];
-  story(s, ctx, 'event', ch ? `${p.name} has left the table. ${ch.name} stays in the party, played by the Director for now.` : `${p.name} has left the table.`);
+  story(s, ctx, 'event', ch ? `${p.name} has left the table. ${ch.name} stays with the party and sits out fights until someone takes them over.` : `${p.name} has left the table.`);
 };
 // How long the AI Director's replies are (brain/length.js reads it): anyone at the table may choose.
 H['reply.length'] = (s, a, ctx) => {
@@ -691,7 +735,7 @@ H['creature.flee'] = (s, a, ctx) => {
   if (s.fight) s.fight.xp = (s.fight.xp || 0) + (t.o.xp || 0);
   story(s, ctx, 'event', `${t.o.name} flees.`, 'Engine');
 };
-H['creature.remove'] = (s, a, ctx) => { hostOnly(ctx); const k = s.creatures[a.id]; if (!k) no('No such creature.'); delete s.creatures[a.id]; if (s.fight) { const cur = currentKey(s); s.fight.order = s.fight.order.filter((o) => o.key !== keyOf('creature', a.id)); s.fight.turn = Math.max(0, s.fight.order.findIndex((o) => o.key === cur)); } };
+H['creature.remove'] = (s, a, ctx) => { hostOnly(ctx); const k = s.creatures[a.id]; if (!k) no('No such creature.'); delete s.creatures[a.id]; dropFromOrder(s, ctx, keyOf('creature', a.id)); };
 
 // ---- hurt, heal, conditions, strain
 H.damage = (s, a, ctx) => {
@@ -846,7 +890,7 @@ H['fight.start'] = (s, a, ctx) => {
   const ini = mod.rules.initiative;
   const order = [];
   for (const ch of Object.values(s.chars)) {
-    if (ch.down) continue;
+    if (ch.down || !atTable(s, ch)) continue;
     const r = rollSpec(mod, ctx, poolFor(mod, ch, ini.stat, ini.skill || ''), 0);
     order.push({ key: keyOf('char', ch.id), init: r.margin, side: 0 });
   }
@@ -859,6 +903,7 @@ H['fight.start'] = (s, a, ctx) => {
     order.push({ key: keyOf('creature', k.id), init: r.margin, side: 1 });
   }
   if (!order.some((o) => o.side === 1)) no('There is nothing here to fight. Add or reveal a creature first.');
+  if (!order.some((o) => o.side === 0)) no(Object.values(s.chars).some((ch) => !ch.down) ? 'Nobody at the table is playing a character in the party: a player takes one first.' : 'Nobody in the party can fight.');
   order.sort((x, y) => (y.init - x.init) || (x.side - y.side));
   s.fight = { round: 1, turn: 0, order: order.map(({ key, init }) => ({ key, init })), used: 0, xp: 0 };
   autoArt(s, ctx, order.filter((o) => o.side === 1).map((o) => ['creature', s.creatures[o.key.slice(9)].base]));

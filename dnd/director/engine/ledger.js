@@ -226,6 +226,58 @@ function advance(s, ctx) {
   }
   beginTurn(s, ctx);
 }
+// Who takes turns in a fight (Roly, 29 Nov: a character whose player had left kept getting turns, and the
+// fight stalled on them): a character played by someone seated at the table, or one the DM made with no
+// player at all (the Director's own companion, which it plays). A player's character whose player has gone
+// (left the table, or stepped back) follows the party but sits out fights until someone takes it over.
+export function atTable(s, pc) {
+  if (!pc) return false;
+  if (pc.playerId) return !!s.players[pc.playerId];
+  return !pc.ownerId;
+}
+// Take someone out of the turn order and keep the turn right: one before the turn moves it back a place;
+// the one whose turn it is passes it on to the next (a new round when the order wraps).
+function dropFromOrder(s, ctx, key) {
+  const f = s.fight;
+  if (!f) return;
+  const i = f.order.findIndex((o) => o.key === key);
+  if (i < 0) return;
+  const wasNow = f.phase === 'turns' && i === f.turn;
+  f.order.splice(i, 1);
+  if (!f.order.length) { s.fight = null; return; }
+  if (f.phase !== 'turns') return;
+  if (i < f.turn) f.turn -= 1;
+  else if (wasNow) {
+    f.turn = i - 1;
+    advance(s, ctx);
+    log(s, ctx, `${nameOf(s, currentKey(s))} is up (round ${f.round}).`);
+  }
+  if (f.turn >= f.order.length) f.turn = 0;
+}
+// After every change: the party in the fight is the party at the table. A character whose player left sits
+// out (the DM may still add anyone with "add to the fight"); one who comes to the table, or is taken over,
+// in the middle of a fight joins it with an initiative roll.
+function fightParty(s, ctx) {
+  const f = s.fight;
+  if (!f) return;
+  for (const o of [...f.order]) {
+    if (!o.key.startsWith('pc:') || o.forced) continue;
+    const pc = s.pcs[o.key.slice(3)];
+    if (pc && atTable(s, pc)) continue;
+    dropFromOrder(s, ctx, o.key);
+    s.requests = s.requests.filter((q) => !(q.kind === 'initiative' && keyOf('pc', q.pcId) === o.key));
+    if (pc) story(s, ctx, 'event', `${pc.name} has nobody at the table to play them, so they sit out the fight.`, 'Engine');
+    if (!s.fight) return;
+  }
+  if (f.phase === 'initiative' && f.order.length && f.order.every((o) => o.init != null)) startTurns(s, ctx);
+  for (const pc of Object.values(s.pcs)) {
+    if (pc.dead || pc.hp <= 0 || !atTable(s, pc) || f.order.some((o) => o.key === keyOf('pc', pc.id))) continue;
+    if (f.phase !== 'turns') continue; // the initiative still being rolled: fight.start asked everyone there
+    joinFight(s, ctx, 'pc', pc.id, { roll: true });
+    const o = f.order.find((x) => x.key === keyOf('pc', pc.id));
+    story(s, ctx, 'event', `${pc.name} joins the fight (initiative ${o ? o.init : '?'}).`, 'Engine');
+  }
+}
 // Surprised creatures lose their turn in the first round.
 const surprisedNow = (f, k) => f.round === 1 && (f.surprised || []).includes(k);
 function sortOrder(s) {
@@ -467,7 +519,7 @@ H['pc.retire'] = (s, a, ctx) => {
   if (!pc) refuse('There is no such character.', Object.values(s.pcs).map((x) => x.name));
   for (const p of Object.values(s.players)) if (p.pcId === pc.id) p.pcId = null;
   delete s.pcs[pc.id];
-  if (s.fight) { const cur = currentKey(s); s.fight.order = s.fight.order.filter((o) => o.key !== keyOf('pc', pc.id)); s.fight.turn = Math.max(0, s.fight.order.findIndex((o) => o.key === cur)); }
+  dropFromOrder(s, ctx, keyOf('pc', pc.id));
   s.requests = s.requests.filter((q) => q.pcId !== pc.id);
   log(s, ctx, `${pc.name} left the party.`);
 };
@@ -492,7 +544,7 @@ H['player.remove'] = (s, a, ctx) => {
   const pc = p.pcId && s.pcs[p.pcId];
   if (pc && pc.playerId === p.id) { pc.playerId = null; pc.open = true; pc.borrow = null; }
   delete s.players[p.id];
-  log(s, ctx, pc ? `${p.name} has left the table. ${pc.name} stays in the party, played by the DM for now.` : `${p.name} has left the table.`);
+  log(s, ctx, pc ? `${p.name} has left the table. ${pc.name} stays with the party and sits out fights until someone takes them over.` : `${p.name} has left the table.`);
 };
 
 // Taking over a character: one with no player (a ready-made character the DM put in the party, or
@@ -507,7 +559,7 @@ H['pc.open'] = (s, a, ctx) => {
     const p = s.players[pc.playerId];
     if (p) p.pcId = null;
     pc.playerId = null;
-    story(s, ctx, 'event', `${pc.name} steps back: anyone at the table can take ${pc.name} over, and the DM plays them until then.`, 'Engine');
+    story(s, ctx, 'event', `${pc.name} steps back: anyone at the table can take ${pc.name} over. Until then ${pc.name} follows the party and sits out fights.`, 'Engine');
   } else log(s, ctx, pc.open ? `${pc.name} can be taken over by another player.` : `${pc.name} is no longer offered.`);
 };
 H['pc.take'] = (s, a, ctx) => {
@@ -536,7 +588,7 @@ H['pc.return'] = (s, a, ctx) => {
   if (cur) cur.pcId = null;
   const owner = pc.borrow && s.players[pc.borrow.from];
   if (owner && !livingPcOf(s, { pid: owner.id })) { owner.pcId = pc.id; pc.playerId = owner.id; pc.open = false; story(s, ctx, 'event', `${pc.name} goes back to ${owner.name}.`, 'Engine'); }
-  else { pc.playerId = null; pc.open = true; story(s, ctx, 'event', `${pc.name} is free for anyone to take over; the DM plays them until then.`, 'Engine'); }
+  else { pc.playerId = null; pc.open = true; story(s, ctx, 'event', `${pc.name} is free for anyone to take over; until then they follow the party and sit out fights.`, 'Engine'); }
   pc.borrow = null;
 };
 
@@ -772,8 +824,8 @@ H['fight.start'] = (s, a, ctx) => {
   }
   const foes = a.foeIds ? here.filter((f) => a.foeIds.includes(f.id)) : sure;
   if (!foes.length) refuse('There is nothing here to fight.', [], 'Add monsters first (add_monsters), or narrate the danger without a fight.');
-  const pcs = Object.values(s.pcs).filter((p) => !p.dead);
-  if (!pcs.length) no('Nobody in the party can fight.');
+  const pcs = Object.values(s.pcs).filter((p) => !p.dead && atTable(s, p));
+  if (!pcs.length) no(Object.values(s.pcs).some((p) => !p.dead) ? 'Nobody at the table is playing a character in the party: a player takes one over first.' : 'Nobody in the party can fight.');
   s.fight = { phase: 'initiative', round: 0, turn: 0, order: [], used: freshTurn(), xp: 0, surprised: [] };
   s.fight.surprised = surprisedKeys(s, ctx, [].concat(a.surprised || [], a.surprise ? [a.surprise] : []), foes, pcs);
   for (const f of foes) { f.hidden = false; delete f.calm; joinFight(s, ctx, 'foe', f.id); }
@@ -826,6 +878,9 @@ H['fight.add'] = (s, a, ctx) => {
   if (!t) refuse(`Nobody called "${a.target}" is here to add.`, [...partyNames(s), ...foeNamesHere(s)]);
   if (t.kind === 'foe') t.o.hidden = false;
   joinFight(s, ctx, t.kind, t.id, { roll: true });
+  // The DM chose them: they stay in this fight even with nobody playing them.
+  const o = s.fight.order.find((x) => x.key === keyOf(t.kind, t.id));
+  if (o && t.kind === 'pc') o.forced = true;
 };
 // Holds a monster's spell keeps on a character (hold person): they end when the caster falls or
 // flees, and the held character saves again at the end of each of their turns (bench 21 Nov: Bryn
@@ -1280,7 +1335,7 @@ H['foe.remove'] = (s, a, ctx) => {
   const f = s.foes[a.foeId] || (target(s, a.foeId, ctx) || {}).o;
   if (!f || !s.foes[f.id]) refuse('There is no such monster.', foeNamesHere(s));
   delete s.foes[f.id];
-  if (s.fight) { const cur = currentKey(s); s.fight.order = s.fight.order.filter((o) => o.key !== keyOf('foe', f.id)); s.fight.turn = Math.max(0, s.fight.order.findIndex((o) => o.key === cur)); if (!s.fight.order.length) s.fight = null; }
+  dropFromOrder(s, ctx, keyOf('foe', f.id));
   log(s, ctx, `${f.name} was removed.`);
 };
 H['foe.flee'] = (s, a, ctx) => {
@@ -2843,6 +2898,7 @@ export function apply(state, action, ctx) {
   const asked = new Set((state.requests || []).map((q) => q.id));
   h(s, action, c);
   try { releaseGrapples(s, c); } catch (e) { /* never stops the game */ }
+  try { fightParty(s, c); } catch (e) { /* never stops the game */ }
   // The adventure's own rules and the Engine's defaults (a fight starts, a foe flees, a clock ticks, a
   // quest is done), after every change. They must never stop the game.
   runRules(s, c, action);

@@ -203,6 +203,7 @@ export function apply(state, action, ctx) {
   if (!s.story) s.story = []; // sessions saved before the story existed
   const bandsBefore = Object.fromEntries(Object.values(s.creatures).map((c) => [c.cid, c.band]));
   h.run(s, action, ctx);
+  try { fightParty(s, ctx); } catch (e) { if (!(e instanceof RuleError)) throw e; }
   try { mapSync(s, ctx, bandsBefore); } catch (e) { /* a broken map is redrawn next time */ }
   clockFills(s, ctx);
   payStages(s, ctx);
@@ -1634,6 +1635,35 @@ function rollFrequency(s, ctx, label, who, mod, kind, id, own) {
   return { die, freq };
 }
 
+// Who takes turns in a Pulse War (Roly, 29 Nov: a body whose player had left kept getting turns): an
+// organism played by someone seated at the table, one the host has the Director cover while its player is
+// away, or one a stand-in stepped away from (the Director plays it until the host hands it on). A body
+// whose player has left the table sits the fight out; one whose player sits down mid-fight joins it.
+const seatedOrg = (s, o) => !!(o && ((o.playerId && s.players[o.playerId]) || o.covered || (o.borrow && o.borrow.left)));
+function fightParty(s, ctx) {
+  const f = s.fight;
+  if (!f) return;
+  for (const k of [...f.order]) {
+    const a = f.actors[k];
+    if (!a || a.kind !== 'org' || a.forced || seatedOrg(s, s.organisms[a.id])) continue;
+    const o = s.organisms[a.id];
+    delete f.actors[k];
+    f.order = f.order.filter((x) => x !== k);
+    s.requests = s.requests.filter((q) => !(q.actor.kind === 'org' && q.actor.id === a.id));
+    if (o) say(s, ctx, `${o.name} has nobody at the table to play it, so it sits out the Pulse War.`, 'turn');
+    if (f.turn === k) { f.turn = null; advanceTurn(s, ctx); }
+    if (!s.fight) return;
+  }
+  for (const o of Object.values(s.organisms)) {
+    if (o.dormant || !(o.playerId && s.players[o.playerId]) || f.actors[key('org', o.id)]) continue;
+    const mod = o.base.DFF + condBase(o, 'DFF') + (o.pathways['Pulse Discipline'] || 0);
+    const r = rollFrequency(s, ctx, 'Frequency', o.name, mod, 'org', o.id);
+    addToFight(s, ctx, 'org', o.id, r.freq, r.die);
+    say(s, ctx, `${o.name} joins the Pulse War (Frequency ${r.freq}); its turn comes after those already waiting this Cycle.`, 'turn');
+    if (!f.turn) advanceTurn(s, ctx);
+  }
+}
+
 function addToFight(s, ctx, kind, id, freq, die) {
   const f = s.fight;
   const k = key(kind, id);
@@ -1830,7 +1860,7 @@ const HANDLERS = {
       for (const x of Object.values(s.organisms)) if (x.playerId === a.pid) x.playerId = null;
       delete s.players[a.pid];
       s.loot.order = (s.loot.order || []).filter((id) => s.organisms[id] && s.organisms[id].playerId);
-      say(s, ctx, o ? `${p.name} has left the table. ${o.name} stays, played by the Director for now.` : `${p.name} has left the table.`, 'table');
+      say(s, ctx, o ? `${p.name} has left the table. ${o.name} stays, and sits out any Pulse War until the host hands it on.` : `${p.name} has left the table.`, 'table');
     },
   },
   release: {
@@ -2210,14 +2240,15 @@ const HANDLERS = {
   },
   'creature.remove': {
     host: true,
-    run(s, a) {
+    run(s, a, ctx) {
       const c = cre(s, a.cid);
       delete s.creatures[c.cid];
       if (s.fight) {
         const k = key('cre', c.cid);
         delete s.fight.actors[k];
         s.fight.order = s.fight.order.filter((x) => x !== k);
-        if (s.fight.turn === k) s.fight.turn = null;
+        // Removed on its own turn: the turn goes on to whoever is next (it used to stop there).
+        if (s.fight.turn === k) { s.fight.turn = null; advanceTurn(s, ctx); }
       }
       s.requests = s.requests.filter((q) => !(q.actor.kind === 'cre' && q.actor.id === c.cid) && !(q.target && q.target.kind === 'cre' && q.target.id === c.cid));
     },
@@ -2532,6 +2563,7 @@ const HANDLERS = {
         const mod = o.base.DFF + condBase(o, 'DFF') + (o.pathways['Pulse Discipline'] || 0);
         const r = rollFrequency(s, ctx, 'Frequency', o.name, mod, 'org', o.id, (a.ownDice || {})[o.id]);
         addToFight(s, ctx, 'org', o.id, r.freq, r.die);
+        if (a.organismIds && a.organismIds.length) s.fight.actors[key('org', o.id)].forced = true; // the host named it
       }
       // CODEX 3.2: roll Frequency once per Order-group, not per creature.
       const groups = {};

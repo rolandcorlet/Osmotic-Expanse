@@ -2134,7 +2134,7 @@ const ACT = {
   'sd.sure': (d) => { ui.seeds.sure = d.id; },
   'sd.del': (d) => { ui.seeds.sure = ''; return send({ type: 'seed.remove', id: d.id }); },
   'si.take': (d) => send({ type: 'standin.take', organismId: d.id }),
-  'player.remove': (d) => { const p = (state.players || {})[d.id]; if (!p) return null; const o = p.organismId && state.organisms[p.organismId]; if (!confirm(o ? `Remove ${p.name} from the table? ${o.name} stays, played by the Director until you hand it on.` : `Remove ${p.name} from the table?`)) return null; return send({ type: 'player.remove', pid: d.id }); },
+  'player.remove': (d) => { const p = (state.players || {})[d.id]; if (!p) return null; const o = p.organismId && state.organisms[p.organismId]; if (!confirm(o ? `Remove ${p.name} from the table? ${o.name} stays, and sits out any Pulse War until you hand it on.` : `Remove ${p.name} from the table?`)) return null; return send({ type: 'player.remove', pid: d.id }); },
   'si.open': (d) => send({ type: 'standin.open', organismId: d.id, on: d.on === '1' }),
   'si.return': (d) => send({ type: 'standin.return', organismId: d.id }),
   'si.seen': (d) => send({ type: 'standin.seen', organismId: d.id }),

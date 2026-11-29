@@ -917,7 +917,7 @@ function takeoverHtml() {
   return `<section class="card ask"><h3>Take over a character<span class="right small dim">${list.length} free</span></h3>
     <div class="small dim">Play one already in the party: the DM has been running them, or their player has offered them.</div>
     <div class="takeover">${list.map((c) => `<div class="pc-free"><div class="grow"><b>${esc(c.name)}</b> <span class="small dim">level ${c.level} ${esc(c.raceName || '')} ${esc(c.clsName || '')}</span>
-      <div class="small">${c.hp}/${c.maxHp} hp · AC ${c.ac}${c.playerId ? ` · offered by ${esc((state.players[c.playerId] || {}).name || 'a player')}` : ' · played by the DM for now'}</div></div>
+      <div class="small">${c.hp}/${c.maxHp} hp · AC ${c.ac}${c.playerId ? ` · offered by ${esc((state.players[c.playerId] || {}).name || 'a player')}` : (c.ownerId ? ' · waiting for a player (sits out fights)' : ' · played by the DM for now')}</div></div>
       <button class="btn primary" data-act="pc.take" data-id="${c.id}">Take over</button></div>`).join('')}</div>
     <div class="small dim">Or pick a ready-made hero below, or make your own.</div></section>`;
 }
@@ -1859,7 +1859,7 @@ const ACT = {
   'code.go': () => { const q = new URLSearchParams(location.search); q.set('t', ui.keyTry.trim().toUpperCase()); location.href = `${location.pathname}?${q}`; },
   'pc.take': (d) => send({ type: 'pc.take', pcId: d.id }).then((ok) => { if (ok) { ui.tab = 'play'; toast(`You are now playing ${(state.pcs[d.id] || {}).name || 'them'}.`, true); } return ok; }),
   'pc.open': () => { const p = myPc(); return p ? send({ type: 'pc.open', pcId: p.id, open: !p.open }) : null; },
-  'pc.leave': () => { const p = myPc(); if (!p || !confirm(`Step back from ${p.name}? The DM plays them until someone takes them over; you can take them back yourself.`)) return null; return send({ type: 'pc.open', pcId: p.id, open: true, leave: true }); },
+  'pc.leave': () => { const p = myPc(); if (!p || !confirm(`Step back from ${p.name}? They follow the party and sit out fights until someone takes them over; you can take them back yourself.`)) return null; return send({ type: 'pc.open', pcId: p.id, open: true, leave: true }); },
   'pc.return': () => { const p = myPc(); return p ? send({ type: 'pc.return', pcId: p.id }) : null; },
   'clock.tick': (d) => send({ type: 'clock.tick', id: d.id, by: 1 }),
   'clock.back': (d) => send({ type: 'clock.tick', id: d.id, by: -1 }),
@@ -2013,7 +2013,7 @@ const ACT = {
   'h.build': () => { ui.host.building = !ui.host.building; },
   'q.add': async () => { const q = ui.host.q || {}; if (await send({ type: 'pc.quick', name: q.name, cls: q.cls, level: q.level, ac: q.ac, hp: q.hp, init: q.init, passive: q.passive })) ui.host.q = { level: '1' }; },
   insp: (d) => { const p = state.pcs[d.id]; return send({ type: 'inspiration', pcId: d.id, give: !p.inspiration }); },
-  'player.remove': (d) => { const p = state.players[d.id]; if (!p) return null; const pc = p.pcId && state.pcs[p.pcId]; if (!confirm(pc ? `Remove ${p.name} from the table? ${pc.name} stays in the party, played by the DM.` : `Remove ${p.name} from the table?`)) return null; return send({ type: 'player.remove', pid: d.id }); },
+  'player.remove': (d) => { const p = state.players[d.id]; if (!p) return null; const pc = p.pcId && state.pcs[p.pcId]; if (!confirm(pc ? `Remove ${p.name} from the table? ${pc.name} stays with the party and sits out fights until someone takes them over.` : `Remove ${p.name} from the table?`)) return null; return send({ type: 'player.remove', pid: d.id }); },
   retire: (d) => { if (confirm(`Retire ${state.pcs[d.id].name}? They leave the party.`)) return send({ type: 'pc.retire', pcId: d.id }); return null; },
   newgame: () => { ui.newGame.open = true; },
   'newgame.no': () => { ui.newGame.open = false; },

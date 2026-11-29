@@ -404,6 +404,15 @@ async function oneAttempt({ state, adventure, srd, provider, rng, now = 0, reaso
       && calls.some((c) => c.name === 'monster_action' && c.result && !c.result.refused) && !T.do({ type: 'fight.next', expect: startKey })) {
       calls.push({ name: '(engine)', args: {}, result: { note: 'The monster had acted; the Engine ended its turn.' } });
     }
+    // The Director's own companion (a character with no player) whose turn it was, and the Director did not
+    // play it (it asked "Lyra, what do you do?" of a character nobody plays, 29 Nov, and the fight stalled):
+    // the Engine ends that turn so the fight goes on. The Director still narrates.
+    const pcAt = (k) => (k && k.startsWith('pc:') ? T.state.pcs[k.slice(3)] : null);
+    const comp = pcAt(startKey);
+    if (comp && !comp.playerId && turnKey(T.state) === startKey && !(T.state.requests || []).some((q) => q.pcId === comp.id)
+      && !T.do({ type: 'fight.next', expect: startKey })) {
+      calls.push({ name: '(engine)', args: {}, result: { note: `Nobody plays ${comp.name} and the Director did not act for them: the Engine ended their turn.` } });
+    }
   }
   if (!narration) {
     try {
