@@ -11,7 +11,7 @@ import * as SEEDS from '/engine/seeds.js';
 import { initScene, updateScene, rollD20, effectsMode, setEffects } from './scene.js';
 import { vial, gems, sigil, seal, satchel, levelReady, levelFlash } from './flair.js';
 import { glossyHtml, initWords } from './words.js';
-import { createFace } from './avatar.js';
+import { createFace, setTabIcon } from './avatar.js';
 
 // ------------------------------------------------------------------ basics
 const path = location.pathname.replace(/\/+$/, '') || '/';
@@ -443,7 +443,7 @@ const THEMES = {
   Feywild: { '--bg': '#120f1a', '--panel': '#1b1726', '--panel2': '#252036', '--line': '#3a3152', '--ink': '#efe9fb', '--dim': '#ad9fcf', '--faint': '#776a96', '--accent': '#c79bff', '--ok': '#6fd3a5', '--no': '#ff7a9a', '--warn-c': '#f2b46b', '--input': '#0e0b15', '--btn': '#2c2540' },
 };
 const savedColours = () => { try { return JSON.parse(store.get('dnd.colours') || '{}'); } catch (e) { return {}; } };
-function applyColours() { const c = { ...DEFAULTS, ...savedColours() }; for (const [k, v] of Object.entries(c)) document.documentElement.style.setProperty(k, v); }
+function applyColours() { const c = { ...DEFAULTS, ...savedColours() }; for (const [k, v] of Object.entries(c)) document.documentElement.style.setProperty(k, v); setTabIcon(role); }
 function coloursHtml() {
   const c = { ...DEFAULTS, ...savedColours() };
   return `<div class="stack"><section class="card"><h3>Colours<span class="right"><button class="btn sm" data-act="col.reset">Reset</button></span></h3>

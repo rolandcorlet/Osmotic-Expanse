@@ -10,7 +10,7 @@ import { genHtml, genActs, growHtml, growActs, codonLine } from '/gen.js';
 import { vial, gems, sigil, satchel, levelReady, levelFlash } from '/flair.js';
 import { termsIn } from '/engine/words.js';
 import { initMap, mapTabHtml, MAP_ACT, mapField } from '/map.js';
-import { createFace } from '/avatar.js';
+import { createFace, setTabIcon } from '/avatar.js';
 
 // The Bonded Domain of an organism's Phenotype (a Burst from another domain costs +2 ATP, +1 Stress).
 function myDomain(o) {
@@ -816,6 +816,7 @@ function applyColours() {
   document.documentElement.style.colorScheme = lum > 140 ? 'light' : 'dark';
   const meta = document.querySelector('meta[name=theme-color]');
   if (meta) meta.content = c['--bg'];
+  setTabIcon(role);
 }
 function waterRowHtml() {
   const on = document.body.classList.contains('water');

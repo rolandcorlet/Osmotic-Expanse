@@ -49,6 +49,20 @@ export function wordTimes(text, seconds) {
 // About how long a voice takes to say a line (2.6 words a second, a pause at each full stop).
 export const sayTime = (text) => { const w = String(text || '').split(/\s+/).filter(Boolean).length; return Math.max(0.8, w / 2.6 + (String(text).match(/[.!?]/g) || []).length * 0.25); };
 
+// The browser tab's icon: one letter for the screen (D Director, T Table, P Player), drawn in the theme's colours.
+const TAB_LETTER = { host: 'D', table: 'T', player: 'P' };
+export function setTabIcon(role) {
+  const letter = TAB_LETTER[role];
+  if (!letter || typeof document === 'undefined') return;
+  const css = getComputedStyle(document.documentElement);
+  const v = (name, fallback) => (css.getPropertyValue(name).trim() || fallback);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="${v('--panel', '#1a1d24')}" stroke="${v('--accent', '#7aa2f7')}" stroke-width="3"/><text x="16" y="23" font-size="20" font-weight="700" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" fill="${v('--accent', '#7aa2f7')}">${letter}</text></svg>`;
+  let link = document.querySelector('link[rel~="icon"]');
+  if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
+  link.type = 'image/svg+xml';
+  link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
   const el = document.createElement('div');
   el.className = 'dface idle';

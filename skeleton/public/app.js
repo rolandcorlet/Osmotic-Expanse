@@ -7,7 +7,7 @@ import { initScene, updateScene, rollD20, effectsMode, setEffects } from '/scene
 import { vial, gems, sigil, seal, levelFlash } from '/flair.js';
 import { glossaryOf, termsIn } from '/engine/words.js';
 import { initMap, mapTabHtml, MAP_ACT, mapField } from '/map.js';
-import { createFace } from '/avatar.js';
+import { createFace, setTabIcon } from '/avatar.js';
 // flair.js gives HTML; this puts it in the tree (a span or div with no box of its own).
 const raw = (html, tag = 'span') => { const e = document.createElement(tag); e.style.display = 'contents'; e.innerHTML = html; return e; };
 const callingName = (c) => (M.handbook.callings.find((x) => x.id === c.calling) || {}).name || '';
@@ -333,7 +333,7 @@ function bookSections(hidden) {
 const COLOUR_VARS = ['--bg', '--panel', '--panel2', '--line', '--ink', '--dim', '--faint', '--accent', '--accent2', '--ok', '--no', '--warn-c', '--input', '--btn', '--snag', '--six',
   '--sky-night', '--sky-dawn', '--sky-day', '--sky-dusk', '--fx-leaf', '--fx-ember', '--fx-snow', '--fx-rain', '--fx-fog', '--fx-dust', '--fx-candle', '--fx-water', '--fx-star',
   '--fx-vial', '--fx-gem', '--fx-seal', '--paper', '--paper-ink'];
-function applyColours() { const c = store.get('colours', {}); for (const [k, v] of Object.entries(c)) document.documentElement.style.setProperty(k, v); }
+function applyColours() { const c = store.get('colours', {}); for (const [k, v] of Object.entries(c)) document.documentElement.style.setProperty(k, v); setTabIcon(ROLE); }
 // Ready-made looks (Roly, 27 Nov: the D&D screens had them, the Skeleton did not). A theme sets every colour it
 // names and puts the rest back to the screen's own defaults; any colour can still be changed after.
 const THEMES = {
@@ -354,7 +354,7 @@ function coloursView() {
   return h('div', { class: 'view v-one' }, h('div', { class: 'card scroll' }, h('h2', {}, 'Colours'), h('small', {}, 'Every colour on this screen. Saved on this device only.'),
     h('h3', {}, 'Themes'), h('div', { class: 'row' }, Object.keys(THEMES).map((n) => h('button', { onclick: () => useTheme(n) }, n))),
     h('h3', {}, 'Each colour'),
-    COLOUR_VARS.map((k) => { const v = cs.getPropertyValue(k).trim(); return h('div', { class: 'swatch' }, h('span', {}, k.slice(2)), h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(v) ? v : '#000000', oninput: (e) => { const c = store.get('colours', {}); c[k] = e.target.value; store.set('colours', c); document.documentElement.style.setProperty(k, e.target.value); } }), h('small', {}, v)); }),
+    COLOUR_VARS.map((k) => { const v = cs.getPropertyValue(k).trim(); return h('div', { class: 'swatch' }, h('span', {}, k.slice(2)), h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(v) ? v : '#000000', oninput: (e) => { const c = store.get('colours', {}); c[k] = e.target.value; store.set('colours', c); document.documentElement.style.setProperty(k, e.target.value); setTabIcon(ROLE); } }), h('small', {}, v)); }),
     h('div', { class: 'row' }, h('button', { onclick: () => { store.set('colours', {}); for (const k of COLOUR_VARS) document.documentElement.style.removeProperty(k); render(); } }, 'Back to the defaults')),
     ROLE === 'player' ? joinCard() : null,
     ROLE === 'host' ? null : h('div', {}, h('h2', {}, 'Effects'), h('small', {}, 'The living backdrop: the place\'s weather and light, the glow on your turn, the dice. Light keeps the glows but stops the drifting and the tilt; it saves battery.'),
