@@ -53,3 +53,17 @@ test('a creature taken out before the turn keeps the turn on the same one', () =
   const other = T.s.fight.order.find((o, k) => k < i && o.key.startsWith('creature:'));
   if (other) { T.host({ type: 'creature.remove', id: other.key.slice(9) }); assert.equal(currentKey(T.s), now); }
 });
+
+test('someone who logs on can take over a character whose player is not connected', async () => {
+  const { apply } = await import('../engine/ledger.js');
+  const { mod } = await import('./helpers.js');
+  const T = table(15);
+  const a = diver(T, 'p1', 0);
+  T.as('p2', { type: 'join', name: 'Keith' });
+  const as = (pid, action, online) => { T.s = apply(T.s, action, { role: 'player', pid, rng: () => 0.5, now: 1, mod, online }); };
+  assert.throws(() => as('p2', { type: 'char.take', charId: a.id }, ['p1', 'p2']), /who is here/);
+  as('p2', { type: 'char.take', charId: a.id }, ['p2']);
+  assert.equal(T.s.chars[a.id].playerId, 'p2');
+  assert.equal(T.s.players.p1.charId, null);
+  assert.match(T.s.story.at(-1).text, /takes over .* who is not connected/);
+});

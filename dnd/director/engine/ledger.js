@@ -571,14 +571,16 @@ H['pc.take'] = (s, a, ctx) => {
   if (!pc) refuse('There is no such character.', Object.values(s.pcs).map((x) => x.name));
   if (pc.dead) no(`${pc.name} is dead.`);
   if (pc.playerId === ctx.pid) no(`You already play ${pc.name}.`);
-  if (pc.playerId && !pc.open) no(`${pc.name} is played by ${(s.players[pc.playerId] || {}).name || 'someone else'}, who has not offered them.`);
+  // A character whose player is not connected (ctx.online: the screens open now) can be taken over too.
+  const away = !!pc.playerId && Array.isArray(ctx.online) && !ctx.online.includes(pc.playerId);
+  if (pc.playerId && !pc.open && !away) no(`${pc.name} is played by ${(s.players[pc.playerId] || {}).name || 'someone else'}, who has not offered them.`);
   const from = pc.playerId ? s.players[pc.playerId] : null;
   if (from) from.pcId = null;
   const owner = pc.ownerId && s.players[pc.ownerId] ? pc.ownerId : null;
   pc.borrow = owner && owner !== ctx.pid ? { from: owner, name: s.players[owner].name } : null;
   if (!pc.ownerId) pc.ownerId = ctx.pid;
   pc.playerId = ctx.pid; pc.open = false; me.pcId = pc.id;
-  story(s, ctx, 'event', `${me.name} takes over ${pc.name}${from ? ` from ${from.name}` : ''}.`, 'Engine');
+  story(s, ctx, 'event', `${me.name} takes over ${pc.name}${from ? ` from ${from.name}${away ? `, who is not connected` : ''}` : ''}.`, 'Engine');
 };
 H['pc.return'] = (s, a, ctx) => {
   const pc = s.pcs[a.pcId] || (!isHost(ctx) && livingPcOf(s, ctx));

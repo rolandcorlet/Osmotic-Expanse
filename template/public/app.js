@@ -402,7 +402,7 @@ function chooseView() {
   const stepper = (val, set, lo, hi, st = 1) => h('div', { class: 'stepper' }, h('button', { disabled: val <= lo, onclick: () => { set(Math.max(lo, val - st)); render(); } }, '−'), h('b', {}, SYS().id === 'step' && val ? `d${val}` : val), h('button', { disabled: val >= hi, onclick: () => { set(Math.min(hi, val === 0 && SYS().id === 'step' ? 4 : val + st)); render(); } }, '+'));
   const first = R.skillPoints.first ?? (SYS().id === 'step' ? 4 : (R.skillPoints.step || 1));
   return h('div', { class: 'view v-two' },
-    h('div', { class: 'card scroll', 'data-key': 'pregens' }, h('h2', {}, 'Choose a ready-made character'), h('small', {}, M.handbook.intro, ' ', readBtn(M.handbook.intro)),
+    h('div', { class: 'card scroll', 'data-key': 'pregens' }, takeoverCard(), h('h2', {}, 'Choose a ready-made character'), h('small', {}, M.handbook.intro, ' ', readBtn(M.handbook.intro)),
       h('div', { class: 'pregens' }, (M.handbook.pregens || []).map((pg, i) => {
         const o = M.handbook.origins.find((x) => x.id === pg.origin) || {}; const c = M.handbook.callings.find((x) => x.id === pg.calling) || {};
         const words = `${pg.name}, ${o.name} ${c.name}. ${pg.look || ''} Wants: ${pg.want || ''}`;
@@ -465,6 +465,16 @@ function turnLeft(c) {
   return h('div', { class: 'row left-now' },
     chip(acts > 0, acts > 0 ? `${acts} action${acts > 1 ? 's' : ''} (attack, ability or brace)` : 'no actions left'),
     S.map && S.map.at && S.map.at[`char:${c.id}`] ? chip(b.left > 0, b.left > 0 ? `${b.left} square${b.left > 1 ? 's' : ''} of movement` : 'no movement left') : null);
+}
+// Characters already in the party that a player logging on can take over: nobody plays them, or their player
+// is not connected now (S.online: the players' screens open on the host).
+function takeoverCard() {
+  const free = Object.values(S.chars).filter((c) => !c.gone && c.playerId !== PID && (!c.playerId || !S.players[c.playerId] || !(S.online || []).includes(c.playerId)));
+  if (!free.length) return null;
+  return h('div', { class: 'card ask' }, h('h3', {}, 'Take over a character'),
+    h('small', { class: 'dim' }, 'Play one already in the party: nobody is playing them, or their player is not connected.'),
+    free.map((c) => h('div', { class: 'row' }, h('b', { class: 'grow' }, c.name, ' ', h('small', { class: 'dim' }, `${callingName(c)}${c.playerId && S.players[c.playerId] ? ` · ${S.players[c.playerId].name} is not connected` : ' · nobody plays them'}`)),
+      h('button', { class: 'go', onclick: () => act({ type: 'char.take', charId: c.id }) }, 'Take over'))));
 }
 async function sendSay() { const t = ui.say.trim(); if (!t) return; if (await act({ type: 'say', text: t })) { ui.say = ''; render(); } }
 function sheetView(c) {
@@ -993,7 +1003,7 @@ if (ROLE !== 'host') initScene({ store });
   if (HELLO.need === 'code') { document.getElementById('main').replaceChildren(codeView()); return; }
   if (ROLE === 'host' && HELLO.role !== 'host') { document.getElementById('main').replaceChildren(h('div', { class: 'card' }, 'This host link needs its key: use the address the host computer printed when it started.')); return; }
   M = HELLO.module;
-  const es = new EventSource(`/api/events?${qs({ role: ROLE })}`);
+  const es = new EventSource(`/api/events?${qs({ role: ROLE, ...(ROLE === 'player' ? { pid: PID } : {}) })}`);
   es.addEventListener('links', async () => { try { HELLO.links = (await (await fetch(`/api/hello?${qs()}`)).json()).links; render(); } catch (e) { /* next time */ } });
   es.addEventListener('state', (e) => {
     const next = JSON.parse(e.data);

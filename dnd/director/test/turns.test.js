@@ -2,7 +2,10 @@
 // kept getting turns, the fight stalled on them, and a turn went back to the wrong person).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { table, hero, srd } from './helpers.js';
+import { table, hero, srd, adventure } from './helpers.js';
+import { apply } from '../engine/ledger.js';
+import { makeRng } from '../engine/dice.js';
+const ctxFor = (pid) => ({ role: 'player', pid, rng: makeRng(2), now: 1, srd, adventure, auto: { rules: true, scale: 'off' } });
 const currentKey = (s) => (s.fight && s.fight.order.length ? s.fight.order[s.fight.turn].key : null);
 
 const order = (T) => T.s.fight.order.map((o) => o.key);
@@ -86,4 +89,16 @@ test('the DM may still add a character nobody plays to the fight, and they stay'
   T.host({ type: 'fight.add', target: 'Lyra' });
   T.host({ type: 'fight.next' });
   assert.ok(order(T).includes(`pc:${lyra.id}`));
+});
+
+test('someone who logs on can take over the character of a player who is not connected', () => {
+  const T = table(13);
+  const kal = hero(T, 'p1', 'Kallista', 'bard');
+  T.as('p2', { type: 'join', name: 'Keith' });
+  // Trent (p1) is connected: Kallista is his.
+  const asOnline = (pid, action, online) => { T.s = apply(T.s, action, { ...ctxFor(pid), online }); };
+  assert.throws(() => asOnline('p2', { type: 'pc.take', pcId: kal.id }, ['p1', 'p2']), /has not offered/);
+  asOnline('p2', { type: 'pc.take', pcId: kal.id }, ['p2']);
+  assert.equal(T.s.pcs[kal.id].playerId, 'p2');
+  assert.match(T.s.story.at(-1).text, /takes over Kallista from .*, who is not connected/);
 });

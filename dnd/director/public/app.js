@@ -908,16 +908,18 @@ function tableHtml() {
 // The adventure's own ready-made characters (The Ashen Crown has ten), else the builder's six.
 const pregenList = () => (adv && Array.isArray(adv.pregens) && adv.pregens.length ? adv.pregens : PG.PREGENS);
 
-// Characters a player can take over: nobody plays them, or their player has offered them.
-const takeable = () => (state ? Object.values(state.pcs).filter((c) => !c.dead && !c.quick && (!c.playerId || c.open) && c.playerId !== pid) : []);
+// Characters a player can take over: nobody plays them, their player has offered them, or their player is not
+// connected now (state.online: the players' screens open on the host).
+const awayPlayer = (c) => !!c.playerId && Array.isArray(state.online) && !state.online.includes(c.playerId);
+const takeable = () => (state ? Object.values(state.pcs).filter((c) => !c.dead && !c.quick && (!c.playerId || c.open || awayPlayer(c)) && c.playerId !== pid) : []);
 function takeoverHtml() {
   if (role !== 'player' || LOCAL || myPc()) return '';
   const list = takeable();
   if (!list.length) return '';
   return `<section class="card ask"><h3>Take over a character<span class="right small dim">${list.length} free</span></h3>
-    <div class="small dim">Play one already in the party: the DM has been running them, or their player has offered them.</div>
+    <div class="small dim">Play one already in the party: nobody is playing them, their player has offered them, or their player is not connected.</div>
     <div class="takeover">${list.map((c) => `<div class="pc-free"><div class="grow"><b>${esc(c.name)}</b> <span class="small dim">level ${c.level} ${esc(c.raceName || '')} ${esc(c.clsName || '')}</span>
-      <div class="small">${c.hp}/${c.maxHp} hp · AC ${c.ac}${c.playerId ? ` · offered by ${esc((state.players[c.playerId] || {}).name || 'a player')}` : (c.ownerId ? ' · waiting for a player (sits out fights)' : ' · played by the DM for now')}</div></div>
+      <div class="small">${c.hp}/${c.maxHp} hp · AC ${c.ac}${c.playerId ? (c.open ? ` · offered by ${esc((state.players[c.playerId] || {}).name || 'a player')}` : ` · ${esc((state.players[c.playerId] || {}).name || 'their player')} is not connected`) : (c.ownerId ? ' · waiting for a player (sits out fights)' : ' · played by the DM for now')}</div></div>
       <button class="btn primary" data-act="pc.take" data-id="${c.id}">Take over</button></div>`).join('')}</div>
     <div class="small dim">Or pick a ready-made hero below, or make your own.</div></section>`;
 }
@@ -1500,7 +1502,7 @@ function partyHtml() {
         <datalist id="itemlist">${[...srd.magicItems, ...srd.weapons, ...srd.armor, ...srd.gear].map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist>
         <div class="row"><button class="btn" data-act="rest.long">Long rest for everyone</button><button class="btn" data-act="time" data-h="1">+1 hour</button><button class="btn" data-act="time" data-h="8">+8 hours</button></div>
         ${state.loot.length ? `<div class="note gold">Unclaimed loot: ${esc(state.loot.map((x) => `${x.qty > 1 ? `${x.qty} × ` : ''}${x.name}`).join(', '))}</div>` : ''}</section>
-      <section class="card"><h3>Players at the table</h3>${players.map((p) => `<div class="row nw"><b class="grow">${esc(p.name)}</b><select style="max-width:220px" data-assign="${p.id}"><option value="">No character</option>${pcs.map((c) => `<option value="${c.id}" ${p.pcId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><button class="btn sm" data-act="player.remove" data-id="${esc(p.id)}" title="Remove ${esc(p.name)} from the table">✕</button></div>`).join('') || '<div class="empty">Nobody has joined yet.</div>'}</section>
+      <section class="card"><h3>Players at the table</h3>${players.map((p) => `<div class="row nw"><b class="grow"><i class="dot${(state.online || []).includes(p.id) ? '' : ' off'}" title="${(state.online || []).includes(p.id) ? 'Connected now' : 'Not connected: another player can take over their character'}"></i> ${esc(p.name)}</b><select style="max-width:220px" data-assign="${p.id}"><option value="">No character</option>${pcs.map((c) => `<option value="${c.id}" ${p.pcId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><button class="btn sm" data-act="player.remove" data-id="${esc(p.id)}" title="Remove ${esc(p.name)} from the table">✕</button></div>`).join('') || '<div class="empty">Nobody has joined yet.</div>'}</section>
       <section class="card"><h3>Add a character</h3>
         <div class="small dim">A ready-made hero, with no player yet: the AI Director plays them until a player takes them over.</div>
         <div class="row nw"><select class="grow" data-bind="host.pg" data-live="1">${pregenList().map((x) => `<option value="${x.id}" ${ui.host.pg === x.id ? 'selected' : ''}>${esc(x.input.name)} · ${esc(x.role)}</option>`).join('')}</select><button class="btn" data-act="h.pregen">Add to the party</button></div>

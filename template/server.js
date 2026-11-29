@@ -172,9 +172,13 @@ const voice = createVoice({ saveDir: SAVE_DIR, getState: () => state, alsoSpeaka
 
 // ---------------------------------------------------------------- live updates
 const clients = new Set(); // { res, role, pid }
+// The players whose screens are open now (Roly, 29 Nov: someone logging on could not take over the
+// character of a player who was not there). A character whose player is not connected can be taken over.
+const onlinePids = () => [...new Set([...clients].filter((c) => c.role === 'player' && c.pid).map((c) => c.pid))];
+const viewOf = (role) => ({ ...viewFor(state, role), online: onlinePids() });
 function push() {
   for (const c of clients) {
-    try { c.res.write(`event: state\ndata: ${JSON.stringify(viewFor(state, c.role))}\n\n`); } catch (e) { clients.delete(c); }
+    try { c.res.write(`event: state\ndata: ${JSON.stringify(viewOf(c.role))}\n\n`); } catch (e) { clients.delete(c); }
   }
 }
 // The Director working on its turn, to every screen (its face shows a thinking ring: public/avatar.js).
@@ -183,7 +187,7 @@ function pushEvent(name, data) { for (const c of clients) if (c.role === 'host')
 
 function act(action, role, pid, extra = {}) {
   const before = state;
-  state = apply(state, action, { role, pid, rng, now: Date.now(), mod, ...extra });
+  state = apply(state, action, { role, pid, rng, now: Date.now(), mod, online: onlinePids(), ...extra });
   history.push(before);
   if (history.length > 40) history.shift();
   persist();
@@ -250,7 +254,7 @@ function wantsDirector(action) {
     if (cur && cur.key.startsWith('creature:')) return 'A creature is up: play its turn, then end_turn.';
     return 'The turn passed. Describe the moment for whoever is up.';
   }
-  if (action.type === 'char.create' || action.type === 'char.pregen') return 'A player has a character now. Welcome them into the scene.';
+  if (action.type === 'char.create' || action.type === 'char.pregen' || action.type === 'char.take') return 'A player has a character now. Welcome them into the scene.';
   if (action.type === 'object.use') return `A character used the ${action.object}. Say what happened (the Engine has done what the adventure's rules say).`;
   return '';
 }
@@ -341,12 +345,12 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/events') {
       const role = isHostReq(url) ? 'host' : url.searchParams.get('role') === 'table' ? 'table' : 'player';
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      const c = { res, role };
+      const c = { res, role, pid: role === 'player' ? String(url.searchParams.get('pid') || '').slice(0, 40) : null };
       clients.add(c);
-      res.write(`event: state\ndata: ${JSON.stringify(viewFor(state, role))}\n\n`);
+      if (c.pid) push(); else res.write(`event: state\ndata: ${JSON.stringify(viewOf(role))}\n\n`);
       res.write(`event: thinking\ndata: ${JSON.stringify({ on: !!directing })}\n\n`);
       const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* gone */ } }, 25000);
-      req.on('close', () => { clearInterval(ping); clients.delete(c); });
+      req.on('close', () => { clearInterval(ping); clients.delete(c); if (c.pid) push(); });
       return;
     }
     if (req.method === 'GET' && p === '/api/hello') {

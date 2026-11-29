@@ -41,3 +41,15 @@ test('a player who sits down in the middle of a Pulse War joins it', () => {
   assert.ok(s.fight.actors['org:eyes']);
   assert.match(s.log.map((e) => e.text).join(' '), /joins the Pulse War/);
 });
+
+test('someone who logs on can stand in for a body whose player is not connected', () => {
+  let s = newSession(scenario);
+  s = seat(s, 'p1', 'Roly', 'wall');
+  s = apply(s, { type: 'join', name: 'Keith' }, ctx('player', 'p2'));
+  s = apply(s, { type: 'zero.agree' }, ctx('player', 'p2'));
+  const on = (online) => ({ ...ctx('player', 'p2'), online });
+  assert.throws(() => apply(s, { type: 'standin.take', organismId: 'wall' }, on(['p1', 'p2'])), /not been offered/);
+  s = apply(s, { type: 'standin.take', organismId: 'wall' }, on(['p2']));
+  assert.equal(s.organisms.wall.playerId, 'p2');
+  assert.equal(s.organisms.wall.borrow.ownerId, 'p1', 'it stays Roly\'s, and goes back to him');
+});

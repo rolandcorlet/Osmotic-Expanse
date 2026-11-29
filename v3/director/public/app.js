@@ -991,14 +991,16 @@ function withChat(html) {
 // A new player can take over an organism whose player cannot come (Roly, 18 Nov). The host offers
 // the body; it stays its owner's, and goes back to them with a note of what happened.
 function standInListHtml() {
-  const open = Object.values(state.organisms).filter((o) => o.open);
+  // Offered by the host, or its player is not connected now (state.online).
+  const away = (o) => !!o.playerId && o.playerId !== pid && Array.isArray(state.online) && !state.online.includes(o.playerId);
+  const open = Object.values(state.organisms).filter((o) => o.open || away(o));
   if (!open.length) return '';
   return `<section class="card standin"><h3>Characters needing a player</h3>
     <p class="dim small">Their player cannot come tonight. Stand in for them: you play the organism, and it goes back to them when they return.</p>
     <div class="hands">${open.map((o) => {
       const owner = (o.borrow && o.borrow.ownerName) || playerName(o) || '';
       return `<div class="hand si"><b>${esc(o.name)}</b><span class="dim small">${esc(o.phenotype)} · ${esc(theHand(o))} · Level ${o.level}</span>
-        ${owner ? '<span class="small">its player is away tonight</span>' : ''}<span class="small dim">${esc(o.tie)}</span>
+        ${owner ? `<span class="small">${o.open ? 'its player is away tonight' : `${esc(owner)} is not connected`}</span>` : ''}<span class="small dim">${esc(o.tie)}</span>
         <button class="btn primary" data-act="si.take" data-id="${o.id}">Stand in as ${esc(o.name.replace(/ of .*$/, ''))}</button></div>`;
     }).join('')}</div></section>`;
 }

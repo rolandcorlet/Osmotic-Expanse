@@ -134,8 +134,11 @@ const screens = new Set(); // { res, role, pid }
 
 let director = null; // the AI Director: created once the session is loaded
 
+// The players whose screens are open now (Roly, 29 Nov: someone logging on could not take over the body of
+// a player who was not there). A body whose player is not connected can be stood in for.
+const onlinePids = () => [...new Set([...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid))];
 function payloadFor(role, pid) {
-  const view = viewFor(state, role, pid);
+  const view = { ...viewFor(state, role, pid), online: onlinePids() };
   return director ? { ...view, director: director.view(role) } : view;
 }
 
@@ -294,7 +297,7 @@ function act(role, pid, action) {
     changed(old, state);
     return;
   }
-  const next = apply(state, action, { role, pid, rng, now: Date.now(), scenario, bestiary });
+  const next = apply(state, action, { role, pid, rng, now: Date.now(), scenario, bestiary, online: onlinePids() });
   history.push(state);
   if (history.length > 60) history.shift();
   const prev = state;
@@ -452,8 +455,9 @@ const server = http.createServer(async (req, res) => {
       res.write(': ' + ' '.repeat(2048) + '\n\n'); // padding so a buffering proxy flushes the first event
       const screen = { res, role, pid: q.pid || null };
       screens.add(screen);
-      send(screen);
-      req.on('close', () => screens.delete(screen));
+      // Who is connected changes who can be stood in for: every screen hears when a player comes or goes.
+      if (screen.role === 'player' && screen.pid) broadcast(); else send(screen);
+      req.on('close', () => { screens.delete(screen); if (screen.role === 'player' && screen.pid) broadcast(); });
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/action') {

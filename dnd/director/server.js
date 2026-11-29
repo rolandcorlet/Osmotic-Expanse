@@ -135,8 +135,11 @@ const screens = new Set(); // { res, role, pid }
 
 let director = null; // the AI Director: created once the session is loaded
 
+// The players whose screens are open now (Roly, 29 Nov: someone logging on could not take over the
+// character of a player who was not there). A character whose player is not connected can be taken over.
+const onlinePids = () => [...new Set([...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid))];
 function payloadFor(role, pid) {
-  const view = viewFor(state, role, pid);
+  const view = { ...viewFor(state, role, pid), online: onlinePids() };
   return director ? { ...view, director: director.view(role) } : view;
 }
 
@@ -465,7 +468,7 @@ function act(role, pid, action) {
     return;
   }
   // The Engine's three kinds: done (with what it assumed), nothing changed, or a real no.
-  const r = attempt(state, action, { role, pid, rng, now: Date.now(), adventure, srd });
+  const r = attempt(state, action, { role, pid, rng, now: Date.now(), adventure, srd, online: onlinePids() });
   if (r.status !== 'done') { const e = new RuleError(r.text); e.kind = r.status === 'nochange' ? 'noop' : 'rule'; throw e; }
   history.push(state);
   if (history.length > 60) history.shift();
@@ -606,8 +609,9 @@ const server = http.createServer(async (req, res) => {
       res.write(': ' + ' '.repeat(2048) + '\n\n'); // padding so a buffering proxy flushes the first event
       const screen = { res, role, pid: q.pid || null };
       screens.add(screen);
-      send(screen);
-      req.on('close', () => screens.delete(screen));
+      // Who is connected changes what can be taken over: every screen hears when a player comes or goes.
+      if (screen.role === 'player' && screen.pid) broadcast(); else send(screen);
+      req.on('close', () => { screens.delete(screen); if (screen.role === 'player' && screen.pid) broadcast(); });
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/action') {

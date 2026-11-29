@@ -2036,7 +2036,9 @@ const HANDLERS = {
       if (!p) throw new RuleError('Join the table first.');
       if (!p.agreed && ctx.role !== 'host') throw new RuleError('Read session zero and agree before you take an organism.');
       const o = org(s, a.organismId);
-      if (!o.open && ctx.role !== 'host') throw new RuleError(`${o.name} has not been offered to a stand-in. Ask the host.`);
+      // A body whose player is not connected now (ctx.online: the players' screens open) needs no offer.
+      const away = !!o.playerId && o.playerId !== pid && Array.isArray(ctx.online) && !ctx.online.includes(o.playerId);
+      if (!o.open && !away && ctx.role !== 'host') throw new RuleError(`${o.name} has not been offered to a stand-in. Ask the host.`);
       const ownerId = (o.borrow && o.borrow.ownerId) || o.playerId || null;
       if (ownerId === pid) throw new RuleError(`${o.name} is yours. Ask the host to give it back to you.`);
       if (o.borrow && o.playerId && o.playerId !== pid) throw new RuleError(`${o.borrow.byName} is already standing in as ${o.name}.`);

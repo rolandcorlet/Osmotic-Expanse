@@ -534,6 +534,22 @@ H['reply.length'] = (s, a, ctx) => {
   const p = ctx.pid && s.players[ctx.pid];
   story(s, ctx, 'event', `${isHost(ctx) ? 'The host' : p ? p.name : 'The table'} asked for ${names[a.length].toLowerCase()} replies from the Director.`);
 };
+// Taking over a character already in the party (Roly, 29 Nov): one nobody plays, or one whose player is not
+// connected now (ctx.online: the players' screens open on the host).
+H['char.take'] = (s, a, ctx) => {
+  if (isHost(ctx)) no('The host gives characters out in the Characters list.');
+  const me = s.players[ctx.pid];
+  if (!me) no('Join the table first.');
+  if (me.charId && s.chars[me.charId]) no('You already have a character.');
+  const ch = s.chars[a.charId];
+  if (!ch) no('There is no such character.');
+  const from = ch.playerId && s.players[ch.playerId];
+  const away = !!from && Array.isArray(ctx.online) && !ctx.online.includes(ch.playerId);
+  if (from && ch.playerId !== ctx.pid && !away) no(`${ch.name} is played by ${from.name}, who is here.`);
+  if (from) from.charId = null;
+  ch.playerId = ctx.pid; me.charId = ch.id;
+  story(s, ctx, 'event', `${me.name} takes over ${ch.name}${from ? ` from ${from.name}, who is not connected` : ''}.`, 'Engine');
+};
 H['char.notes'] = (s, a, ctx) => { const ch = ownChar(s, ctx, a.charId); ch.notes = str(a.text, 2000); };
 
 H.say = (s, a, ctx) => {
