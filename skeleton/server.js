@@ -177,6 +177,8 @@ function push() {
     try { c.res.write(`event: state\ndata: ${JSON.stringify(viewFor(state, c.role))}\n\n`); } catch (e) { clients.delete(c); }
   }
 }
+// The Director working on its turn, to every screen (its face shows a thinking ring: public/avatar.js).
+function pushThinking() { for (const c of clients) { try { c.res.write(`event: thinking\ndata: ${JSON.stringify({ on: !!directing })}\n\n`); } catch (e) { clients.delete(c); } } }
 function pushEvent(name, data) { for (const c of clients) if (c.role === 'host') { try { c.res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`); } catch (e) { clients.delete(c); } } }
 
 function act(action, role, pid, extra = {}) {
@@ -200,7 +202,11 @@ const directorEvent = (busy) => pushEvent('director', { busy, last: lastDirector
 async function runDirector(reason, hostNote = '') {
   if (directing) { again = true; return directing; }
   directing = (async () => {
+    // First let `directing` be set: a turn that fails at once (no AI chosen) would otherwise clear it in its
+    // finally before the assignment, and every later turn would wait on it for ever.
+    await null;
     pushEvent('director', { busy: true, proposal: null });
+    pushThinking();
     try {
       const provider = settings.provider();
       const before = state;
@@ -222,6 +228,7 @@ async function runDirector(reason, hostNote = '') {
       directorEvent(false);
     } finally {
       directing = null;
+      pushThinking();
       pumpChapters(); // a chapter waiting for the Director's turn to end
       if (again) { again = false; setTimeout(() => runDirector('The table moved on while you were speaking. Continue.'), 50); }
     }
@@ -337,6 +344,7 @@ const server = createServer(async (req, res) => {
       const c = { res, role };
       clients.add(c);
       res.write(`event: state\ndata: ${JSON.stringify(viewFor(state, role))}\n\n`);
+      res.write(`event: thinking\ndata: ${JSON.stringify({ on: !!directing })}\n\n`);
       const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* gone */ } }, 25000);
       req.on('close', () => { clearInterval(ping); clients.delete(c); });
       return;
@@ -497,7 +505,8 @@ const server = createServer(async (req, res) => {
     }
     const file = ['/', '/host', '/table', '/play'].includes(p) ? join(PUB, 'index.html') : normalize(join(PUB, p));
     if (!file.startsWith(PUB) || !existsSync(file)) { res.writeHead(404); res.end('Not found'); return; }
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    // The Director's face pictures do not change: a phone keeps them a day (public/avatar).
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': p.startsWith('/avatar/') ? 'public, max-age=86400' : 'no-store' });
     res.end(readFileSync(file));
   } catch (e) {
     json(res, 500, { ok: false, error: e.message });

@@ -26,7 +26,7 @@ const TEMPLATE_FAMILY = ['skeleton', 'template', ...systems];
 const SHARED = [
   'mapfiles.js', 'slots.js', 'brain/voice.js',
   'brain/net.js', 'brain/providers.js', 'brain/openai.js', 'brain/anthropic.js', 'brain/gemini.js', 'brain/ollama.js', 'brain/foreign.js',
-  'public/pdfread.js', 'engine/map.js', 'public/map.js', 'brain/memory.js', 'brain/chronicle.js', 'engine/pictures.js',
+  'public/pdfread.js', 'public/avatar.js', 'public/avatar.css', 'public/flair.js', 'public/flair.css', 'engine/map.js', 'public/map.js', 'brain/memory.js', 'brain/chronicle.js', 'engine/pictures.js',
 ];
 // Copies a Director keeps as its own on purpose (its own game rules or screens): left out of the comparison,
 // and listed with the reason. The rest of that file's copies are still compared with each other.

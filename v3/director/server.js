@@ -204,6 +204,8 @@ const FILES = {
   '/app.css': ['public/app.css', 'text/css'],
   '/flair.css': ['public/flair.css', 'text/css'],
   '/flair.js': ['public/flair.js', 'text/javascript'],
+  '/avatar.js': ['public/avatar.js', 'text/javascript'],
+  '/avatar.css': ['public/avatar.css', 'text/css'],
   '/map.js': ['public/map.js', 'text/javascript'],
   '/map.css': ['public/map.css', 'text/css'],
   '/engine/map.js': ['engine/map.js', 'text/javascript'],
@@ -376,6 +378,13 @@ const server = http.createServer(async (req, res) => {
       const parts = []; let size = 0;
       try { for await (const ch of req) { size += ch.length; if (size > MAX_PICTURE) throw new Error('big'); parts.push(ch); } } catch (e) { json(res, 200, { ok: false, error: 'That picture is too big (25 MB at most).' }); return; }
       try { json(res, 200, { ok: true, url: pictures.put(Buffer.concat(parts)) }); } catch (e) { json(res, 200, { ok: false, error: e.message }); }
+      return;
+    }
+    // The Director's face (public/avatar): the pictures do not change, so a phone keeps them a day.
+    const pose = /^\/avatar\/(full|mobile)\/([A-Za-z_0-9]+)\.webp$/.exec(url.pathname);
+    if (req.method === 'GET' && pose && existsSync(join(here, 'public', 'avatar', pose[1], `${pose[2]}.webp`))) {
+      res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400' });
+      res.end(readFileSync(join(here, 'public', 'avatar', pose[1], `${pose[2]}.webp`)));
       return;
     }
     if (req.method === 'GET' && FILES[url.pathname]) {

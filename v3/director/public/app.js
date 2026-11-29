@@ -10,6 +10,7 @@ import { genHtml, genActs, growHtml, growActs, codonLine } from '/gen.js';
 import { vial, gems, sigil, satchel, levelReady, levelFlash } from '/flair.js';
 import { termsIn } from '/engine/words.js';
 import { initMap, mapTabHtml, MAP_ACT, mapField } from '/map.js';
+import { createFace } from '/avatar.js';
 
 // The Bonded Domain of an organism's Phenotype (a Burst from another domain costs +2 ATP, +1 Stress).
 function myDomain(o) {
@@ -21,6 +22,9 @@ function myDomain(o) {
 // ------------------------------------------------------------------ basics
 const path = location.pathname.replace(/\/+$/, '') || '/';
 const role = path === '/host' ? 'host' : path === '/play' ? 'player' : path === '/table' ? 'table' : 'home';
+// The AI Director's face (public/avatar.js, Roly 29 Nov: the same Director in every game): large on the table,
+// small on phones and the host's Director tab. It follows this screen's own voice, thinking, and the log's new lines.
+const face = role !== 'home' ? createFace({ tier: role === 'table' ? 'full' : 'mobile' }) : null;
 const params = new URLSearchParams(location.search);
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -237,6 +241,7 @@ function onState(data) {
     if (prop && prop.id !== ui.dir.editId) { ui.dir.edit = prop.narration; ui.dir.editId = prop.id; }
     if (state.director && state.director.provider && state.director.provider !== ui.dir.urlFor) { ui.dir.url = state.director.url || ''; ui.dir.urlFor = state.director.provider; ui.dir.key = ''; }
     voiceFollows();
+    faceReacts();
     waterFollows();
     render();
     // Ready to grow for the first time: a golden flare (flair.js), once.
@@ -379,7 +384,7 @@ function render() {
     <div class="tabs">${tabs}</div>`);
   patch($('#nav'), role === 'player' && state && me() ? tabs : '');
   patch($('#main'), mainHtml());
-  if (role === 'table') placeFace();
+  if (face) { face.place($('.dface-slot')); faceWordNow(); }
   if (ui.jumpTop) {
     ui.jumpTop = false;
     const stack = $('#main .stack');
@@ -747,7 +752,7 @@ document.addEventListener('scroll', () => glossPop(null), true);
 
 // The story: what players said and what the Director narrated. Newest at the bottom;
 // the list is drawn bottom-up so it stays pinned to the latest line.
-function storyCard({ fill = false, input = '', n = 40, title = 'The story' } = {}) {
+function storyCard({ fill = false, input = '', n = 40, title = 'The story', face: faceSize = '' } = {}) {
   const d = state.director || {};
   const rows = (state.story || []).filter((e) => !e.pre || role === 'host').slice(-n).reverse().map((e) => (e.kind === 'narration'
     ? `<div class="st dir"><p class="tale">${glossy(e.text)}</p></div>`
@@ -756,7 +761,8 @@ function storyCard({ fill = false, input = '', n = 40, title = 'The story' } = {
       : `<div class="st say"><b>${esc(e.who)}</b>${forNote(e)} ${esc(e.text)}</div>`)).join('');
   // While the Director thinks, its organism churns at the foot of the story where its words will land.
   const thinkRow = d.on && d.thinking ? `<div class="st dir thinking" role="status">${miniFace()}<span class="dim">The Director is thinking<span class="dots"><i>.</i><i>.</i><i>.</i></span></span></div>` : '';
-  return `<section class="card${fill ? ' fill' : ''}"><h3>${esc(title)}<span class="right">${(d.on || (state.story || []).some((e) => e.kind === 'narration')) && (canSpeakLocal() || serverVoice()) ? `<button class="chip${speakOn() ? ' on' : ''}" data-act="speak" title="Read the Director's narration aloud on this screen">${V.blocked ? 'Tap to start the voice' : speakOn() ? 'Voice on' : 'Voice off'}</button>` : ''}${d.on ? `<span class="chip${d.thinking ? ' on thinkchip' : ''}">${d.thinking ? `${miniFace()}Thinking…` : 'AI Director'}</span>` : ''}</span></h3>
+  const head = faceSize === 'tiny' && face ? `<span class="face-head"><span class="dface-slot tiny"></span><span class="face-word"><b>${esc(title)}</b><small class="dim" id="face-word"></small></span></span>` : esc(title);
+  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right">${(d.on || (state.story || []).some((e) => e.kind === 'narration')) && (canSpeakLocal() || serverVoice()) ? `<button class="chip${speakOn() ? ' on' : ''}" data-act="speak" title="Read the Director's narration aloud on this screen">${V.blocked ? 'Tap to start the voice' : speakOn() ? 'Voice on' : 'Voice off'}</button>` : ''}${d.on ? `<span class="chip${d.thinking ? ' on thinkchip' : ''}">${d.thinking ? `${miniFace()}Thinking…` : 'AI Director'}</span>` : ''}</span></h3>
     <div class="story${fill ? ' scroll' : ' scroll short'}${role === 'host' ? '' : ' journal'}" data-scroll="story">${thinkRow}${rows || (thinkRow ? '' : '<div class="empty">Nothing has been said yet.</div>')}</div>
     ${input}</section>`;
 }
@@ -1420,7 +1426,7 @@ function playHtml(o) {
     </section>`);
   }
   if (ui.show.quick && !state.fight) out.push(quietCard(o));
-  out.push(storyCard({ n: 12, input: `<div class="row"><input type="text" class="grow" data-k="say" data-bind="say.text" value="${esc(ui.say.text)}" maxlength="600" placeholder="What does ${esc(o.name.split(' ')[0])} do?" autocomplete="off">${talkButtonHtml()}<button class="btn primary" data-act="say">Say</button></div>${ui.talkAsk && !hearOk() && canHear() ? hearConsentHtml() : ''}` }));
+  out.push(storyCard({ n: 12, face: 'tiny', input: `<div class="row"><input type="text" class="grow" data-k="say" data-bind="say.text" value="${esc(ui.say.text)}" maxlength="600" placeholder="What does ${esc(o.name.split(' ')[0])} do?" autocomplete="off">${talkButtonHtml()}<button class="btn primary" data-act="say">Say</button></div>${ui.talkAsk && !hearOk() && canHear() ? hearConsentHtml() : ''}` }));
   if (ui.own && ui.own.mode === 'quick') out.push(`<section class="card ask"><h3>Your own dice</h3><div><b>${esc(ui.own.label)}</b></div>${ownPad(ui.own.n)}</section>`);
   // In a fight everyone watches every roll; outside one, show your own latest.
   // A roll that has only just landed goes on top; an older one sits under the fight.
@@ -1573,7 +1579,7 @@ function tableHtml() {
     ${(state.story || []).length || (state.director || {}).on ? storyCard({ fill: true }) : `<section class="card fill"><h3>What happened</h3><div class="scroll" data-scroll="log">${logHtml(30)}</div></section>`}`;
   return `<div class="lay-table">
     <div class="col" style="grid-template-rows:minmax(0,1fr) auto">${sceneCard({ full: true })}
-      <section class="card"><div class="face-slot"></div>${joinLines() || `<div class="row"><span class="dim small">Players join at</span><b style="font-family:var(--mono)">${esc(join)}</b></div>`}</section></div>
+      <section class="card"><div class="dface-slot big"></div>${joinLines() || `<div class="row"><span class="dim small">Players join at</span><b style="font-family:var(--mono)">${esc(join)}</b></div>`}</section></div>
     <div class="col" style="grid-template-rows:auto minmax(0,1fr)">${bandMap()}
       <div class="scroll" data-scroll="mid" style="display:flex;flex-direction:column;gap:12px">${waiting ? `<section class="card ask"><h3>Waiting for dice</h3>${waiting}</section>` : ''}${last ? resultCard(last, { big: true }) : '<section class="card"><h3>Last roll</h3><div class="empty">No dice yet.</div></section>'}</div></div>
     <div class="col" style="display:flex;flex-direction:column">${clocksCard()}${right}</div>
@@ -1817,7 +1823,7 @@ function directorHtml() {
   const provs = d.providers || [];
   const pv = provs.find((x) => x.id === d.provider) || { id: 'gemini', name: 'Google Gemini', key: 'required', group: 'cloud', hint: '', base: '' };
   const phase = { idle: 'Waiting for the players', thinking: 'Thinking…', proposal: 'Waiting for your approval', error: 'Stopped on a problem' }[d.phase] || '';
-  const settings = `<section class="card fill"><h3>The AI Director<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
+  const settings = `<section class="card fill"><h3>${face ? '<span class="face-head"><span class="dface-slot small"></span>The AI Director</span>' : 'The AI Director'}<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
     <div class="scroll" data-scroll="dset" style="display:flex;flex-direction:column;gap:12px">
       <div class="fld"><span class="fl">Who runs the table</span>
         <div class="seg">${[['off', 'Off: a person'], ['copilot', 'Co-pilot: you approve'], ['auto', 'Auto: it runs']].map(([id, name]) => `<button class="${d.mode === id ? 'on' : ''}" data-act="d.mode" data-id="${id}">${name}</button>`).join('')}</div>
@@ -2353,42 +2359,31 @@ function splitSentences(text) {
   return out;
 }
 
-// A small copy of the Director's organism in its thinking state (Roly, 17 Nov). The phase comes from
-// the clock so a redraw doesn't restart the motion.
-const MINI_CIL = Array.from({ length: 12 }, (_, i) => {
-  const a = (i / 12) * Math.PI * 2;
-  return `<line x1="${(60 + Math.cos(a) * 44).toFixed(1)}" y1="${(60 + Math.sin(a) * 44).toFixed(1)}" x2="${(60 + Math.cos(a) * 56).toFixed(1)}" y2="${(60 + Math.sin(a) * 56).toFixed(1)}"/>`;
-}).join('');
+// The Director's face, small, at the foot of the story while it thinks (avatar.css).
 function miniFace() {
-  return `<span class="face think mini" style="--ph:${-((performance.now() / 1000) % 6).toFixed(2)}s" aria-hidden="true"><svg viewBox="0 0 120 120"><g class="cil">${MINI_CIL}</g><path class="mem" d="M60 14c22 0 42 16 42 40s-14 52-42 52S16 84 18 56 38 14 60 14z"/><g class="inner"><circle class="nuc" cx="60" cy="58" r="13"/><circle class="v v1" cx="40" cy="48" r="6"/><circle class="v v2" cx="82" cy="70" r="7"/><circle class="v v3" cx="72" cy="40" r="4.5"/></g></svg></span>`;
+  return '<span class="dface mini thinking" aria-hidden="true"><span class="dface-ring"></span><img class="on" src="/avatar/mobile/idle.webp" alt=""></span>';
 }
 
-function setFace(f) {
-  if (V.face === f) return;
-  V.face = f;
-  faceEl.className = `face ${f}`;
-}
-const faceEl = (() => {
-  const el = document.createElement('div');
-  el.className = 'face rest';
-  const cil = Array.from({ length: 18 }, (_, i) => {
-    const a = (i / 18) * Math.PI * 2;
-    return `<line x1="${(60 + Math.cos(a) * 44).toFixed(1)}" y1="${(60 + Math.sin(a) * 44).toFixed(1)}" x2="${(60 + Math.cos(a) * 54).toFixed(1)}" y2="${(60 + Math.sin(a) * 54).toFixed(1)}"/>`;
-  }).join('');
-  el.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="cil">${cil}</g>
-    <path class="mem" d="M60 14c22 0 42 16 42 40s-14 52-42 52S16 84 18 56 38 14 60 14z"/>
-    <g class="inner"><circle class="nuc" cx="60" cy="58" r="13"/><circle class="v v1" cx="40" cy="48" r="5"/><circle class="v v2" cx="82" cy="70" r="6"/><circle class="v v3" cx="72" cy="40" r="3.5"/></g></svg>`;
-  return el;
-})();
-function placeFace() {
-  const slot = $('.face-slot');
-  if (!slot || faceEl.parentNode === slot) return;
-  faceEl.style.setProperty('--ph', `${-((performance.now() / 1000) % 6).toFixed(2)}s`); // keep the breathing in step after a redraw
-  slot.appendChild(faceEl);
-}
+// The Director's face (public/avatar.js) follows this screen's own voice (face.speak in speakBrowser and
+// playClip), its thinking (the state's director.thinking) and the log's new lines (faceReacts).
+function setFace() { /* the voice calls face.speak for each sentence it says */ }
 function faceFollows() {
-  if (V.playing || V.q.length) return;
-  setFace(state && state.director && state.director.thinking ? 'think' : 'rest');
+  if (!face || V.playing || V.q.length) return;
+  if (face.state === 'talking') face.quiet();
+  face.think(!!(state && state.director && state.director.thinking));
+}
+const FACE_WORDS = { thinking: 'thinking…', talking: 'speaking', listening: 'listening', idle: '' };
+function faceWordNow() { const el = document.getElementById('face-word'); if (el && face) el.textContent = FACE_WORDS[face.state] ?? ''; }
+setInterval(faceWordNow, 500);
+// What the Engine says happened (a Pulse War, a Gleam, a body dissolving): a mood on the face for a moment.
+let faceSeen = null;
+function faceReacts() {
+  if (!face || !state) return;
+  const lines = state.log || [];
+  if (faceSeen === null) { faceSeen = lines.length; return; }
+  const fresh = lines.slice(Math.min(faceSeen, lines.length));
+  faceSeen = lines.length;
+  if (fresh.length) face.react(fresh.map((l) => l.text).reverse());
 }
 
 // The screen's own voices differ by device, so pick by language and by the names each system uses.
@@ -2418,6 +2413,7 @@ function speakBrowser(text, done) {
     u.rate = 1.0;
     const v = screenVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else if (((info && info.voice && info.voice.screenVoice) || 'gb-male').startsWith('gb')) u.lang = 'en-GB';
+    if (face) { u.onstart = () => face.speak(text); u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4); }; }
     u.onend = done;
     u.onerror = (e) => { if (e.error === 'not-allowed') { V.blocked = true; V.playing = false; V.q.unshift({ text }); render(); return; } done(); };
     speechSynthesis.speak(u);
@@ -2458,6 +2454,7 @@ function playClip(item, done) {
     a.onended = fin;
     a.onerror = fin;
     a.src = url;
+    if (face) face.speak(item.text, { audio: a });
     a.play().catch((e) => {
       a.onended = null; a.onerror = null; URL.revokeObjectURL(url); V.audio = null;
       if (e && e.name === 'NotAllowedError') { V.unlocked = false; V.blocked = true; V.playing = false; item.clip = fetchClip(item.text); V.q.unshift(item); render(); } else done();
@@ -2491,6 +2488,9 @@ function voiceFollows() {
     for (const e of heard) for (const text of splitSentences(e.text)) V.q.push({ text, clip: serverVoice() ? fetchClip(text) : null });
     pumpVoice();
   }
+  // No voice on this screen (off, or a browser with no voices to speak with): the face still mouths the words.
+  const mute = !speakOn() || (!serverVoice() && canSpeakLocal() && !speechSynthesis.getVoices().length);
+  if (fresh.length && face && mute) face.mime(fresh.map((e) => e.text).join(' '));
   faceFollows();
 }
 // A browser will not make a sound until the person has touched the page once.

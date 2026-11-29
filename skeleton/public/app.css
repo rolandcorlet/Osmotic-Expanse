@@ -50,6 +50,11 @@ main > .view { flex: 1; min-height: 0; display: grid; gap: 12px; }
 
 /* the story */
 .story { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+/* The Director's face (avatar.css): above the story on a phone, beside it on the table, in the host's AI card. */
+.face-head { display: flex; align-items: center; gap: 10px; flex: none; }
+.face-word { display: flex; flex-direction: column; line-height: 1.15; }
+.story-card.face-left { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: start; }
+.story-card.face-left > .story { height: 100%; }
 .ev { padding: 7px 10px; border-radius: 8px; background: var(--panel2); }
 .ev.narration { background: none; font: 17px/1.55 var(--serif); padding: 4px 2px; }
 .ev.say { border-left: 3px solid var(--accent); }

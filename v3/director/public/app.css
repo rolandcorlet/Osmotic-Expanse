@@ -281,31 +281,10 @@ details>summary{cursor:pointer;color:var(--dim);font-size:13px}
 .showbar .btn{width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:760px){.showbar{grid-template-columns:repeat(4,1fr)}}
 
-/* The living-organism face on the table screen */
-.face-slot{display:flex;justify-content:center;margin-bottom:6px}
-.face{flex:none;width:min(110px,16vh);height:min(110px,16vh);--ph:0s}
-.face svg{width:100%;height:100%;overflow:visible}
-.face .mem{fill:color-mix(in srgb,var(--accent) 22%,var(--panel2));stroke:var(--accent);stroke-width:2.5;transform-origin:60px 60px}
-.face .cil line{stroke:color-mix(in srgb,var(--accent) 70%,transparent);stroke-width:2;stroke-linecap:round}
-.face .cil{transform-origin:60px 60px}
-.face .nuc{fill:color-mix(in srgb,var(--ok) 55%,var(--panel));stroke:var(--ok);stroke-width:2}
-.face .v{fill:color-mix(in srgb,var(--accent) 45%,var(--panel));stroke:var(--line);stroke-width:1}
-.face .inner{transform-origin:60px 60px}
-.face .mem,.face .inner,.face .cil{animation-delay:var(--ph);animation-timing-function:ease-in-out;animation-iteration-count:infinite}
-.face.rest .mem{animation:fbreathe 6s}
-.face.rest .cil{animation:fsway 6s}
-.face.think .mem{animation:fbreathe 2.4s}
-.face.think .inner{animation:fchurn 3s linear infinite;animation-delay:var(--ph)}
-.face.think .cil{animation:fsway 1.6s}
-.face.speak .mem{animation:fpulse .55s}
-.face.speak .cil{animation:fpulse .55s}
-.face.speak .nuc{fill:color-mix(in srgb,var(--ok) 80%,var(--panel))}
-@keyframes fbreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
-@keyframes fsway{0%,100%{transform:rotate(-2deg) scale(1)}50%{transform:rotate(2deg) scale(1.03)}}
-@keyframes fchurn{to{transform:rotate(360deg)}}
-@keyframes fpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
-@media (prefers-reduced-motion:reduce){.face .mem,.face .inner,.face .cil{animation:none!important}}
-@media (max-height:700px){.face{width:80px}}
+/* The Director's face (avatar.css, Roly 29 Nov): on the table, in the story's title on a phone, in the Director tab */
+.face-head{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}.face-word{display:inline-flex;flex-direction:column;line-height:1.1}.face-word small{font-weight:400;letter-spacing:0;text-transform:none}
+.dface-slot.big{margin-bottom:6px}
+@media (max-height:700px){.dface-slot.big{--face:96px}}
 
 /* v3: pictures of the creatures in the scene */
 .pics{position:fixed;inset:0;z-index:45;display:grid;place-items:center;padding:14px;background:color-mix(in srgb,var(--bg) 86%,transparent)}
@@ -368,16 +347,11 @@ details>summary{cursor:pointer;color:var(--dim);font-size:13px}
 .pic .wheres .band .bn{font-size:10px}
 .pic .wheres .tok{font-size:11px;padding:1px 7px}
 
-/* The Director thinking: a small organism in the chip and at the foot of the story */
-.face.mini{display:inline-block;width:18px;height:18px;vertical-align:-4px;margin-right:6px}
-.face.mini .mem{stroke-width:5}
-.face.mini .cil line{stroke-width:5}
-.face.mini .v{stroke-width:0}
+/* The Director thinking: its face, small, in the chip and at the foot of the story */
+.dface.mini{--face:18px;display:inline-block;vertical-align:-4px;margin-right:6px}
 .chip.thinkchip{display:inline-flex;align-items:center}
 .st.thinking{display:flex;align-items:center;gap:10px}
-.st.thinking .face.mini{width:46px;height:46px;margin:0}
-.st.thinking .face.mini .mem{stroke-width:3}
-.st.thinking .face.mini .cil line{stroke-width:3}
+.st.thinking .dface.mini{--face:46px;margin:0}
 .dots i{font-style:normal;animation:tdot 1.4s infinite;opacity:.2}
 .dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
 @keyframes tdot{0%,60%,100%{opacity:.2}30%{opacity:1}}

@@ -7,6 +7,7 @@ import { initScene, updateScene, rollD20, effectsMode, setEffects } from '/scene
 import { vial, gems, sigil, seal, levelFlash } from '/flair.js';
 import { glossaryOf, termsIn } from '/engine/words.js';
 import { initMap, mapTabHtml, MAP_ACT, mapField } from '/map.js';
+import { createFace } from '/avatar.js';
 // flair.js gives HTML; this puts it in the tree (a span or div with no box of its own).
 const raw = (html, tag = 'span') => { const e = document.createElement(tag); e.style.display = 'contents'; e.innerHTML = html; return e; };
 const callingName = (c) => (M.handbook.callings.find((x) => x.id === c.calling) || {}).name || '';
@@ -14,6 +15,9 @@ const health = (c, key) => raw(vial(`${key}:${c.id}`, c.health / Math.max(1, c.h
 const strainGems = (c, key) => raw(gems(`${key}:${c.id}`, [{ label: '', max: M.rules.strain.max, used: c.strain }], { cls: 'strain', title: `${T('strain')} ${c.strain} of ${M.rules.strain.max}: lit gems are what is left` }), 'div');
 
 const ROLE = location.pathname.startsWith('/host') ? 'host' : location.pathname.startsWith('/table') ? 'table' : 'player';
+// The AI Director's face (public/avatar.js): large on the table (the full pictures), small on phones and the host.
+const face = createFace({ tier: ROLE === 'table' ? 'full' : 'mobile' });
+const faceSlot = (size, label = false) => h('div', { class: 'face-head' }, h('div', { class: `dface-slot ${size}` }), label ? h('div', { class: 'face-word' }, h('b', {}, 'The Director'), h('small', { class: 'dim', id: 'face-word' }, '')) : null);
 const KEY = new URLSearchParams(location.search).get('key') || '';
 // The table code, for screens joining from outside the host's own network (the --online link): from the link
 // (?t=), else remembered on this device.
@@ -131,12 +135,12 @@ async function playNext() {
   if (V.busy || !V.queue.length) return;
   V.busy = true;
   const line = V.queue.shift();
-  const done = () => { V.busy = false; playNext(); };
+  const done = () => { V.busy = false; if (!V.queue.length) face.quiet(); playNext(); };
   if (HELLO && HELLO.voice && HELLO.voice.out === 'server') {
     try {
       const r = await fetch(`/api/voice/say?${qs()}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: line }) });
       if (r.ok && /audio/.test(r.headers.get('content-type') || '')) {
-        const a = audioEl(); a.src = URL.createObjectURL(await r.blob()); a.onended = done; a.onerror = done; await a.play().catch(done); return;
+        const a = audioEl(); a.src = URL.createObjectURL(await r.blob()); a.onended = done; a.onerror = done; face.speak(line, { audio: a }); await a.play().catch(done); return;
       }
     } catch (e) { /* fall back to the screen's voice */ }
   }
@@ -146,18 +150,40 @@ async function playNext() {
     const vs = speechSynthesis.getVoices();
     const lang = want.startsWith('gb') ? 'en-GB' : want.startsWith('us') ? 'en-US' : 'en';
     u.voice = vs.find((v) => v.lang === lang && (want.endsWith('female') ? /female|woman|zira|susan|serena|libby/i.test(v.name) : /male|man|daniel|george|ryan|david/i.test(v.name))) || vs.find((v) => v.lang === lang) || null;
+    u.onstart = () => face.speak(line);
+    u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4); };
     u.onend = done; u.onerror = done; speechSynthesis.speak(u);
   } catch (e) { done(); }
 }
+// Beside the phone's small face: what the Director is doing, in a word.
+const FACE_WORDS = { thinking: 'thinking…', talking: 'speaking', listening: 'listening', idle: '' };
+function faceWord() { const el = document.getElementById('face-word'); if (el) el.textContent = FACE_WORDS[face.state] ?? ''; }
+setInterval(faceWord, 500);
+// New lines of the story (the Engine's above all: a fight, a natural 20, a fumble, a death, a quest done): a
+// mood on the Director's face for a moment. What was there when this screen opened is not reacted to.
+let faceSeen = null;
+function faceReacts() {
+  const lines = S.story.filter((e) => ROLE === 'host' || e.kind !== 'host');
+  const last = lines.length ? lines[lines.length - 1].seq : 0;
+  if (faceSeen === null) { faceSeen = last; return; }
+  const fresh = lines.filter((e) => e.seq > faceSeen && e.kind !== 'say');
+  faceSeen = Math.max(faceSeen, last);
+  if (fresh.length) face.react(fresh.map((e) => e.text).reverse());
+}
 function speakNew() {
   const narr = S.story.filter((e) => e.kind === 'narration');
+  // What was said before this screen opened is not read out; a game with no narration yet reads its first.
+  if (!V.ready) { V.ready = true; V.spoken = (narr.at(-1) || {}).id || ''; return; }
   const last = narr.at(-1);
   if (!last) return;
   const idx = narr.findIndex((e) => e.id === V.spoken);
-  const fresh = idx >= 0 ? narr.slice(idx + 1) : [];
+  const fresh = idx >= 0 ? narr.slice(idx + 1) : V.spoken === '' ? narr : [];
   V.spoken = last.id; store.set(`spoken-${ROLE}`, last.id);
-  if (!ui.readAloud || (ROLE === 'host' && !store.get('host-read', false))) return;
+  if (!ui.readAloud || (ROLE === 'host' && !store.get('host-read', false))) { if (fresh.length) face.mime(fresh.map((e) => e.text).join(' ')); return; }
   for (const e of fresh) speak(e.text);
+  // A browser with no voices to speak with: the face still mouths the words.
+  const server = HELLO && HELLO.voice && HELLO.voice.out === 'server';
+  try { if (fresh.length && !server && !speechSynthesis.getVoices().length) face.mime(fresh.map((e) => e.text).join(' ')); } catch (e) { /* no speech at all */ }
 }
 const readBtn = (text) => h('button', { title: 'Read aloud', onclick: () => { unlockAudio(); speak(text); } }, '🔊');
 
@@ -390,7 +416,7 @@ function playerStory() {
   ui.form.weapon = ui.form.weapon && weapons.some((w) => w.id === ui.form.weapon) ? ui.form.weapon : (weapons[0] || {}).id;
   ui.form.target = ui.form.target && foes.some((k) => k.id === ui.form.target) ? ui.form.target : (foes[0] || {}).id;
   return h('div', { class: 'view v-play' },
-    h('div', { class: 'card' }, storyView(),
+    h('div', { class: 'card story-card' }, faceSlot('tiny', true), storyView(),
       h('div', { class: 'say-box' }, h('input', { id: 'say', placeholder: `What does ${c.name} do or say?`, value: ui.say, oninput: (e) => { ui.say = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') sendSay(); } }), h('button', { class: 'go', onclick: sendSay }, 'Say'))),
     h('div', { class: 'side' },
       mine.map((q) => { const sp = specFor(c, q.stat, q.skill); return h('div', { class: 'card roll-card req-card' }, h('h2', {}, `Roll ${statName(q.stat)}${q.skill ? ` + ${skillName(q.skill)}` : ''}`), h('small', {}, q.reason),
@@ -453,7 +479,7 @@ function codeView() {
 }
 function tableView() {
   return h('div', { class: 'view v-table' },
-    h('div', { class: 'card' }, storyView(true)),
+    h('div', { class: 'card story-card face-left' }, faceSlot('big'), storyView(true)),
     h('div', { class: 'side' }, placeCard(), fightStrip(), rollCard(S.rolls.at(-1)), h('div', { class: 'card' }, h('h3', {}, 'The party'), partyList()), clocksQuests(), joinCard(),
       h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: ui.readAloud, onchange: (e) => { ui.readAloud = e.target.checked; store.set('read', ui.readAloud); unlockAudio(); } }), 'Read the Director aloud on this screen')));
 }
@@ -520,7 +546,7 @@ function hostPlay() {
         h('button', { onclick: async () => { if (ui.narrate.trim() && await act({ type: 'narrate', text: ui.narrate })) { ui.narrate = ''; render(); } } }, 'Narrate'))),
     h('div', { class: 'side' },
       proposalCard,
-      h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'AI Director'), d && d.busy ? h('span', { class: 'pill acc' }, 'thinking…') : null),
+      h('div', { class: 'card' }, h('div', { class: 'row' }, faceSlot('small'), h('h2', { class: 'grow' }, 'AI Director'), d && d.busy ? h('span', { class: 'pill acc' }, 'thinking…') : null),
         h('div', { class: 'row' }, h('select', { onchange: (e) => act({ type: 'director.mode', mode: e.target.value }) }, opt('off', 'Off: I run the table', S.director.mode === 'off'), opt('approve', 'Co-pilot: I approve each turn', S.director.mode === 'approve'), opt('auto', 'On: answers every player', S.director.mode === 'auto'))),
         h('div', { class: 'row' }, h('input', { id: 'host-note', class: 'grow', placeholder: 'A word to the Director (optional)', value: ui.hostNote, oninput: (e) => { ui.hostNote = e.target.value; } }),
           h('button', { class: 'go', onclick: async () => { const r = await post('/api/director', { reason: 'The host asks you to continue.', hostNote: ui.hostNote }); if (!r.ok) toast(r.error); ui.hostNote = ''; } }, 'Director, go')),
@@ -897,6 +923,8 @@ function render() {
   const scrolls = {}; document.querySelectorAll('[data-key]').forEach((el) => { scrolls[el.dataset.key] = [el.scrollTop, el.scrollHeight - el.clientHeight - el.scrollTop < 30]; });
   document.getElementById('tabs').replaceChildren(...tabs.map(([k, label]) => h('button', { class: ui.tab === k ? 'on' : '', onclick: () => { ui.tab = k; store.set(`tab-${ROLE}`, k); render(); } }, label)));
   document.getElementById('main').replaceChildren(view());
+  face.place(document.querySelector('.dface-slot'));
+  faceWord();
   watchRequest();
   document.querySelectorAll('[data-key]').forEach((el) => { const s = scrolls[el.dataset.key]; if (el.dataset.key === 'story') { el.scrollTop = !s || s[1] ? el.scrollHeight : s[0]; } else if (s) el.scrollTop = s[0]; });
   if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* number inputs */ } } }
@@ -945,11 +973,12 @@ if (ROLE !== 'host') initScene({ store });
     const asked = ROLE === 'player' && me() ? S.requests.find((q) => q.charId === me().id && !ui.seenReq[q.id]) : null;
     if (ROLE === 'player') for (const q of S.requests) ui.seenReq[q.id] = true;
     if (asked && ui.reqReady) ui.tab = 'story';
-    render(); speakNew();
+    render(); speakNew(); faceReacts();
     if (ROLE !== 'host') { scene(); artOverlay(); }
     if (asked && ui.reqReady) requestAlert(asked);
     ui.reqReady = true; // not for the rolls already waiting when this screen opened: only the card shows those
   });
+  es.addEventListener('thinking', (e) => { face.think(JSON.parse(e.data).on); });
   es.addEventListener('chronicle', (e) => { ui.chronicle = JSON.parse(e.data); if (ui.tab === 'chronicle') render(); });
   es.addEventListener('director', (e) => { ui.director = JSON.parse(e.data); if (ui.tab === 'play') render(); });
   es.addEventListener('convert', (e) => { ui.convert.log.push(JSON.parse(e.data)); if (ui.tab === 'convert') render(); });

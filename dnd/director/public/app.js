@@ -11,6 +11,7 @@ import * as SEEDS from '/engine/seeds.js';
 import { initScene, updateScene, rollD20, effectsMode, setEffects } from './scene.js';
 import { vial, gems, sigil, seal, satchel, levelReady, levelFlash } from './flair.js';
 import { glossyHtml, initWords } from './words.js';
+import { createFace } from './avatar.js';
 
 // ------------------------------------------------------------------ basics
 const path = location.pathname.replace(/\/+$/, '') || '/';
@@ -18,6 +19,9 @@ const path = location.pathname.replace(/\/+$/, '') || '/';
 const LOCAL = (typeof window !== 'undefined' && window.DND_LOCAL) || null;
 const PAGE_ROLE = (typeof window !== 'undefined' && window.DND_ROLE) || '';
 const role = LOCAL ? LOCAL.role : PAGE_ROLE || (['/host', '/director'].includes(path) ? 'host' : ['/play', '/player'].includes(path) ? 'player' : path === '/table' ? 'table' : 'home');
+// The AI Director's face (public/avatar.js): large beside the story on the table, small on phones and the host's
+// Director tab. Each screen moves it from its own voice, the Director thinking, and the story's new lines.
+const face = !LOCAL && role !== 'home' ? createFace({ tier: role === 'table' ? 'full' : 'mobile' }) : null;
 let local = null;
 const params = new URLSearchParams(location.search);
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -218,6 +222,7 @@ function onState(data) {
   if (prop && prop.id !== ui.dir.editId) { ui.dir.edit = prop.narration; ui.dir.editId = prop.id; }
   if (state.director && state.director.provider && state.director.provider !== ui.dir.urlFor) { ui.dir.url = state.director.url || ''; ui.dir.urlFor = state.director.provider; ui.dir.key = ''; }
   voiceFollows();
+  faceReacts();
   render();
   if (role === 'player' || role === 'table') { updateScene(sceneInfo()); artOverlay(); }
   // A level ready for the first time: a golden flare (flair.js), once.
@@ -325,6 +330,7 @@ function render() {
     <div class="tabs">${tabs}</div>`);
   patch($('#nav'), role !== 'home' && state ? tabs : '');
   patch($('#main'), mainHtml());
+  if (face) { face.place($('.dface-slot')); faceWordNow(); }
   watchRequest();
 }
 
@@ -410,7 +416,7 @@ function rollsCard(n = 30, title = 'Rolls') {
   const list = state.rolls.slice(-n).reverse();
   return `<section class="card fill"><h3>${title}</h3><div class="scroll" data-scroll="rolls">${list.length ? list.map(rollRow).join('') : '<div class="empty">No rolls yet.</div>'}</div></section>`;
 }
-function storyCard({ n = 60, title = 'The story', input = '', fill = true } = {}) {
+function storyCard({ n = 60, title = 'The story', input = '', fill = true, face: faceSize = '' } = {}) {
   const lines = state.story.slice(-n);
   const html = lines.map((e) => {
     if (e.kind === 'narration') return `<div class="narr">${glossyHtml(e.text)}</div>`;
@@ -418,8 +424,9 @@ function storyCard({ n = 60, title = 'The story', input = '', fill = true } = {}
     if (e.move) return `<div class="move">${esc(e.text)}</div>`;
     return `<div class="ev${e.roll ? ' roll' : ''}">${esc(e.text)}</div>`;
   }).join('');
-  return `<section class="card${fill ? ' fill' : ''}"><h3>${title}<span class="right"><button class="chip${ui.readAloud ? ' on' : ''}" data-act="readaloud" title="Read each new narration aloud on this device">${ui.readAloud ? 'Reading aloud' : 'Read aloud'}</button></span></h3>
-    <div class="scroll story${role === 'player' || role === 'table' ? ' journal' : ''}" data-stick="story" style="flex:1">${html || `<div class="empty">The story has not begun. ${LOCAL ? 'Narrate or note what happens below; it becomes the session log.' : role === 'host' ? 'Take a turn on the Director tab, or narrate the opening yourself.' : 'Waiting for the Dungeon Master.'}</div>`}</div>${input}</section>`;
+  const head = faceSize === 'tiny' && face ? `<span class="face-head"><span class="dface-slot tiny"></span><span class="face-word"><b>${title}</b><small class="dim" id="face-word"></small></span></span>` : title;
+  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right"><button class="chip${ui.readAloud ? ' on' : ''}" data-act="readaloud" title="Read each new narration aloud on this device">${ui.readAloud ? 'Reading aloud' : 'Read aloud'}</button></span></h3>
+    ${faceSize === 'big' && face ? '<div class="face-row"><div class="dface-slot big"></div>' : ''}<div class="scroll story${role === 'player' || role === 'table' ? ' journal' : ''}" data-stick="story" style="flex:1">${html || `<div class="empty">The story has not begun. ${LOCAL ? 'Narrate or note what happens below; it becomes the session log.' : role === 'host' ? 'Take a turn on the Director tab, or narrate the opening yourself.' : 'Waiting for the Dungeon Master.'}</div>`}</div>${faceSize === 'big' && face ? '</div>' : ''}${input}</section>`;
 }
 
 // ------------------------------------------------------------------ colours
@@ -823,7 +830,7 @@ function playHtml() {
   const reqs = myRequests();
   const lvl = canLevel(p) ? '<section class="card ask lvl-glow"><h3>Level up!</h3><div>You have enough experience for the next level.</div><button class="btn primary" data-act="tab" data-t="build">Level up now</button></section>' : '';
   return `<div class="lay-two">
-    <div class="col">${reqs.map((q) => requestCard(q, p)).join('')}${storyCard({ input: sayBox() })}</div>
+    <div class="col">${reqs.map((q) => requestCard(q, p)).join('')}${storyCard({ input: sayBox(), face: 'tiny' })}</div>
     <div class="col scroll" data-scroll="play2">${lvl}${fightCard()}${clocksCard()}
       ${p ? `<section class="card"><h3><span class="row nw" style="gap:0">${sigil(p.clsName, { title: `${p.raceName || ''} ${p.clsName || ''}`.trim() })}${esc(p.name)}</span><span class="right"><span class="chip">AC ${p.ac}</span><span class="chip">${p.hp}/${p.maxHp} hp${p.tempHp ? ` +${p.tempHp}` : ''}</span></span></h3>${vial(`hp:${p.id}`, p.hp / Math.max(1, p.maxHp), { title: `${p.hp} of ${p.maxHp} hit points` })}${deathHtml(p)}${condControls(p)}
         ${p.cast && p.cast.slots.some((x) => x[0]) ? gems(`slots:${p.id}`, p.cast.slots.map(([m, u], k) => ({ label: R.ordinal(k + 1), max: m, used: u })), { title: 'Spell slots: lit ones are ready' }) : ''}</section>` : ''}
@@ -848,7 +855,7 @@ function joinCard() {
 }
 function tableHtml() {
   const s = site();
-  return `<div class="lay-two"><div class="col">${storyCard({ n: 80 })}</div>
+  return `<div class="lay-two"><div class="col">${storyCard({ n: 80, face: 'big' })}</div>
     <div class="col scroll" data-scroll="t2"><section class="card"><h3>${esc(s.name)}<span class="right small dim">Day ${state.time.day}</span></h3><div class="small dim">${esc(s.region || '')}</div></section>
       ${fightCard()}${clocksCard()}${partyMini()}${state.loot.length ? `<section class="card"><h3>Party loot</h3>${satchel('loot', state.loot)}</section>` : ''}${joinCard()}${rollsCard(12, 'Latest rolls')}</div></div>`;
 }
@@ -1191,7 +1198,7 @@ function directorHtml() {
   const provs = d.providers || [];
   const pv = provs.find((x) => x.id === d.provider) || { id: 'gemini', name: 'Google Gemini', key: 'required', group: 'cloud', hint: '', base: '' };
   const phase = { idle: 'Waiting for the players', thinking: 'Thinking…', proposal: 'Waiting for your approval', error: 'Stopped on a problem' }[d.phase] || '';
-  const settings = `<section class="card fill"><h3>The AI Director<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
+  const settings = `<section class="card fill"><h3>${face ? '<span class="face-head"><span class="dface-slot small"></span>The AI Director</span>' : 'The AI Director'}<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
     <div class="scroll" data-scroll="dset" style="display:flex;flex-direction:column;gap:12px">
       <div class="fld"><span class="fl">Who runs the table</span>
         <div class="seg">${[['off', 'Off: a person'], ['copilot', 'Co-pilot: you approve'], ['auto', 'Auto: it runs']].map(([id, name]) => `<button class="${d.mode === id ? 'on' : ''}" data-act="d.mode" data-id="${id}">${name}</button>`).join('')}</div>
@@ -2143,8 +2150,28 @@ function splitSentences(text) {
   return out;
 }
 
-function setFace() { /* the D&D screens have no face */ }
-function faceFollows() { /* nothing to animate */ }
+// The Director's face follows this screen's own voice (setFace from the speech below), its thinking (the
+// state's director.thinking) and the story's new lines (faceReacts).
+function setFace() { /* the voice calls face.speak for each sentence it says (speakBrowser, playClip) */ }
+function faceFollows() {
+  if (!face || V.playing || V.q.length) return;
+  if (face.state === 'talking') face.quiet();
+  face.think(!!(state && state.director && state.director.thinking));
+}
+const FACE_WORDS = { thinking: 'thinking…', talking: 'speaking', listening: 'listening', idle: '' };
+function faceWordNow() { const el = document.getElementById('face-word'); if (el && face) el.textContent = FACE_WORDS[face.state] ?? ''; }
+setInterval(faceWordNow, 500);
+let faceSeen = null;
+function faceReacts() {
+  if (!face || !state) return;
+  const lines = state.story || [];
+  const last = lines.length ? lines[lines.length - 1].id : null;
+  if (faceSeen === null) { faceSeen = last || ''; return; }
+  const at = lines.findIndex((e) => e.id === faceSeen);
+  const fresh = (at >= 0 ? lines.slice(at + 1) : faceSeen === '' ? lines : []).filter((e) => e.kind !== 'say');
+  faceSeen = last || faceSeen;
+  if (fresh.length) face.react(fresh.map((e) => e.text).reverse());
+}
 
 // The screen's own voices differ by device, so pick by language and by the names each system uses.
 const MALE = /\b(male|daniel|arthur|oliver|george|ryan|thomas|alfie|elliot|fred|alex|aaron|david|guy|mark|james|christopher|eric|rocco|reed)\b/i;
@@ -2173,6 +2200,7 @@ function speakBrowser(text, done) {
     u.rate = 1.0;
     const v = screenVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else if (((info && info.voice && info.voice.screenVoice) || 'gb-male').startsWith('gb')) u.lang = 'en-GB';
+    if (face) { u.onstart = () => face.speak(text); u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4); }; }
     u.onend = done;
     u.onerror = (e) => { if (e.error === 'not-allowed') { V.blocked = true; V.playing = false; V.q.unshift({ text }); render(); return; } done(); };
     speechSynthesis.speak(u);
@@ -2213,6 +2241,7 @@ function playClip(item, done) {
     a.onended = fin;
     a.onerror = fin;
     a.src = url;
+    if (face) face.speak(item.text, { audio: a });
     a.play().catch((e) => {
       a.onended = null; a.onerror = null; URL.revokeObjectURL(url); V.audio = null;
       if (e && e.name === 'NotAllowedError') { V.unlocked = false; V.blocked = true; V.playing = false; item.clip = fetchClip(item.text); V.q.unshift(item); render(); } else done();
@@ -2244,6 +2273,9 @@ function voiceFollows() {
     for (const e of fresh) for (const text of splitSentences(e.text)) V.q.push({ text, clip: serverVoice() ? fetchClip(text) : null });
     pumpVoice();
   }
+  // No voice on this screen (off, or a browser with no voices to speak with): the face still mouths the words.
+  const mute = !speakOn() || (!serverVoice() && canSpeakLocal() && !speechSynthesis.getVoices().length);
+  if (fresh.length && face && mute) face.mime(fresh.map((e) => e.text).join(' '));
   faceFollows();
 }
 // A browser will not make a sound until the person has touched the page once.
