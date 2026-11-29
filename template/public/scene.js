@@ -66,6 +66,7 @@ function applyMode() {
   const m = effectsMode();
   document.body.classList.toggle('fx-on', m !== 'off');
   document.body.classList.toggle('fx-light', m === 'light');
+  document.body.classList.toggle('fx-off', m === 'off');
   if (S) S.cv.hidden = m !== 'full';
 }
 

@@ -15,9 +15,9 @@
 //   face.mime(text)                               no voice on this screen: the mouth moves for the narration
 //   face.react(texts)                             new lines of the story: a mood for a moment (a fight, a
 //                                                 natural 20, a fumble, a death, a quest done)
-// Colours are the screen's own (--warn-c thinking, --accent talking, --ok listening, --dim a mood), so the Colours
-// tab changes them; with the Effects setting Off (no .fx-on on the body) the ring stays still and there is no
-// blinking, glancing or whistling.
+// Colours are the screen's own (--warn-c thinking, --accent talking), so the Colours tab changes them; with the
+// Effects setting Off (.fx-off on the body) or reduced motion the ring stays still and there is no blinking,
+// glancing or whistling.
 
 const POSES = ['idle', 'listening', 'eyesClosed', 'angry', 'surprised', 'happy', 'alarmed', 'lookLeft', 'lookRight', 'prayToGod', 'facepalm', 'grimacing', 'eyebrowRaised', 'whistling'];
 // The six mouths, by how open they are: shut, lip on teeth, teeth together, open, wide, widest.
@@ -36,7 +36,7 @@ const MOODS = [
   ['whistling', /\b(short rest|long rest|rests? for|hours? pass|time passes|the day ends|ends? the day|reconstitution)\b/i],
 ];
 const MOOD_MS = 2800;
-const fxOn = () => document.body.classList.contains('fx-on') && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const fxOn = () => !document.body.classList.contains('fx-off') && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 export function moodOf(text) {
   for (const [mood, re] of MOODS) if (re.test(String(text || ''))) return mood;
@@ -105,23 +105,34 @@ export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
   let raf = 0; let speech = null; // the talking: { times, start, audio, boundary }
   let thinking = false;
 
-  function show(name) { for (const i of all) i.classList.toggle('on', i.dataset.p === name); }
-  // The jaw, 0 (shut) to 1 (wide): the two nearest talking frames, faded between.
+  // A new face goes on top of the old one and fades in; the old one stays whole underneath until it is
+  // covered (avatar.css), so a change of face never shows the panel through it.
+  let z = 10;
+  function show(name) {
+    for (const i of all) {
+      if (i.dataset.p !== name) { i.classList.remove('on'); continue; }
+      if (!i.classList.contains('on')) { i.style.zIndex = String(++z); i.classList.add('on'); }
+    }
+  }
+  // The jaw, 0 (shut) to 1 (wide): the nearer-shut of the two nearest mouths, whole, with the more open one on
+  // top of it as much as the jaw is between them.
+  let jawBase = 0;
   function jaw(v) {
     v = Math.max(0, Math.min(1, v));
     let lo = TALK[0]; let hi = TALK[TALK.length - 1];
     for (let i = 0; i < TALK.length - 1; i++) if (v >= TALK[i][1] && v <= TALK[i + 1][1]) { lo = TALK[i]; hi = TALK[i + 1]; break; }
     const t = (v - lo[1]) / ((hi[1] - lo[1]) || 1);
-    for (const i of all) { i.classList.remove('on'); i.style.opacity = ''; }
+    if (!jawBase) jawBase = (z += 10);
     const a = pic(lo[0]); const b = pic(hi[0]);
-    a.classList.add('on'); a.style.opacity = String(1 - t);
-    if (b !== a) { b.classList.add('on'); b.style.opacity = String(t); }
+    for (const i of all) if (i !== a && i !== b) { i.classList.remove('on'); i.style.opacity = ''; }
+    a.classList.add('on'); a.style.opacity = '1'; a.style.zIndex = String(jawBase);
+    if (b !== a) { b.classList.add('on'); b.style.opacity = String(t); b.style.zIndex = String(jawBase + 1); }
   }
   function clearJaw() { for (const [n] of TALK) pic(n).style.opacity = ''; }
   function draw() {
-    const look = mood && state !== 'talking' ? 'mood' : state;
-    el.className = `dface ${look}${look === 'mood' ? ` m-${mood}` : ''}`;
+    el.className = `dface ${state}${mood && state !== 'talking' ? ` mood m-${mood}` : ''}`;
     if (state === 'talking') return; // the mouth draws itself
+    jawBase = 0;
     clearJaw();
     show(mood || (state === 'listening' ? 'listening' : 'idle'));
   }
@@ -194,8 +205,9 @@ export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
     clearTimeout(blinkTimer);
     blinkTimer = setTimeout(() => {
       if (fxOn() && !mood && (state === 'idle' || state === 'listening' || state === 'thinking')) {
-        show('eyesClosed');
-        setTimeout(() => { if (!mood && state !== 'talking') draw(); }, 140);
+        // Shut eyes laid over the face for a moment; the face underneath stays as it is.
+        const e = pic('eyesClosed'); e.style.zIndex = String(++z); e.classList.add('on');
+        setTimeout(() => e.classList.remove('on'), 150);
       }
       blink();
     }, 2600 + Math.random() * 3800);
