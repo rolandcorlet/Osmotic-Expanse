@@ -1,7 +1,7 @@
 // The Director's face (public/avatar.js): the pieces that need no screen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moodOf, wordTimes, sayTime } from '../public/avatar.js';
+import { moodOf, wordTimes, sayTime, mouthShapes } from '../public/avatar.js';
 
 test("the story's moments give the face a mood; ordinary lines give none", () => {
   assert.equal(moodOf('A fight! Order: Moll (12), Glass eel 1 (9).'), 'alarmed');
@@ -17,4 +17,20 @@ test("a line's words are spread over the time it takes to say, in order", () => 
   for (let i = 1; i < t.length; i++) assert.ok(t[i].start >= t[i - 1].end);
   assert.ok(t.at(-1).end <= 3);
   assert.ok(sayTime('one two three four five six seven eight nine ten.') > 3);
+});
+
+test("the mouth follows the spelling: shut for m, b, p; lip on teeth for f; wide for a; widest when shouted", () => {
+  assert.deepEqual(mouthShapes('mum'), [0, 0.27, 0]);
+  assert.equal(mouthShapes('Bam')[0], 0);
+  assert.equal(mouthShapes('five')[0], 0.15);
+  assert.ok(mouthShapes('cat').includes(0.7));
+  assert.ok(mouthShapes('Halt!').includes(1));
+  assert.deepEqual(mouthShapes('...'), [0.4]);
+});
+test("the new moods: a wince at damage, a raised brow at a lie, a whistle at a rest", () => {
+  assert.equal(moodOf('Bram takes 7 slashing damage.'), 'grimacing');
+  assert.equal(moodOf('The Tidewife loses 4 Segments.'), 'grimacing');
+  assert.equal(moodOf('Moll rolls Insight: 14.'), 'eyebrowRaised');
+  assert.equal(moodOf('The party finishes a long rest.'), 'whistling');
+  assert.equal(moodOf('Bryn rolls a natural 20 and the ghoul takes 12 damage.'), 'surprised');
 });

@@ -151,7 +151,7 @@ async function playNext() {
     const lang = want.startsWith('gb') ? 'en-GB' : want.startsWith('us') ? 'en-US' : 'en';
     u.voice = vs.find((v) => v.lang === lang && (want.endsWith('female') ? /female|woman|zira|susan|serena|libby/i.test(v.name) : /male|man|daniel|george|ryan|david/i.test(v.name))) || vs.find((v) => v.lang === lang) || null;
     u.onstart = () => face.speak(line);
-    u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4); };
+    u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4, e.charIndex ?? -1); };
     u.onend = done; u.onerror = done; speechSynthesis.speak(u);
   } catch (e) { done(); }
 }

@@ -2201,7 +2201,7 @@ function speakBrowser(text, done) {
     u.rate = 1.0;
     const v = screenVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else if (((info && info.voice && info.voice.screenVoice) || 'gb-male').startsWith('gb')) u.lang = 'en-GB';
-    if (face) { u.onstart = () => face.speak(text); u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4); }; }
+    if (face) { u.onstart = () => face.speak(text); u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4, e.charIndex ?? -1); }; }
     u.onend = done;
     u.onerror = (e) => { if (e.error === 'not-allowed') { V.blocked = true; V.playing = false; V.q.unshift({ text }); render(); return; } done(); };
     speechSynthesis.speak(u);

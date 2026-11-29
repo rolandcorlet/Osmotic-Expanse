@@ -17,10 +17,12 @@
 //                                                 natural 20, a fumble, a death, a quest done)
 // Colours are the screen's own (--warn-c thinking, --accent talking, --ok listening, --dim a mood), so the Colours
 // tab changes them; with the Effects setting Off (no .fx-on on the body) the ring stays still and there is no
-// blinking or glancing.
+// blinking, glancing or whistling.
 
-const POSES = ['idle', 'listening', 'eyesClosed', 'angry', 'surprised', 'happy', 'alarmed', 'lookLeft', 'lookRight', 'prayToGod', 'facepalm'];
-const TALK = [['talk_0', 0], ['talk_1', 0.15], ['talk_2', 0.4], ['talk_3', 0.7], ['talk_4', 1]];
+const POSES = ['idle', 'listening', 'eyesClosed', 'angry', 'surprised', 'happy', 'alarmed', 'lookLeft', 'lookRight', 'prayToGod', 'facepalm', 'grimacing', 'eyebrowRaised', 'whistling'];
+// The six mouths, by how open they are: shut, lip on teeth, teeth together, open, wide, widest.
+const TALK = [['talk_0', 0], ['talk_1', 0.15], ['talk_narrow', 0.27], ['talk_2', 0.4], ['talk_3', 0.7], ['talk_4', 1]];
+const SHAPE = { closed: 0, slight: 0.15, narrow: 0.27, mid: 0.4, wide: 0.7, max: 1 };
 // The story's moments that show on the face (the words of the three Directors' Engines).
 const MOODS = [
   ['prayToGod', /\b(dies|is dead|has died|is slain|dissolves for good|lost for good|killed)\b/i],
@@ -29,6 +31,9 @@ const MOODS = [
   ['facepalm', /\b(natural 1\b|fumble|botch|snag)\b/i],
   ['happy', /\b(quest complete|the fight is over|victory|reaches level|levels? up|is ready to grow|ready to level)\b/i],
   ['angry', /\b(roars|snarls|is enraged|furious|rages)\b/i],
+  ['grimacing', /\b(takes \d+\b[^.]{0,20}damage|loses \d+ (?:segments|health|hp)|is wounded|is poisoned)/i],
+  ['eyebrowRaised', /\b(insight|deception|suspicious|a lie\b|lying|sleight of hand|investigation)\b/i],
+  ['whistling', /\b(short rest|long rest|rests? for|hours? pass|time passes|the day ends|ends? the day|reconstitution)\b/i],
 ];
 const MOOD_MS = 2800;
 const fxOn = () => document.body.classList.contains('fx-on') && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -46,6 +51,28 @@ export function wordTimes(text, seconds) {
   let t = 0;
   return words.map((w, i) => { const len = (weight[i] / total) * seconds; const seg = { word: w, start: t, end: t + len * 0.78 }; t += len; return seg; });
 }
+// The mouth for each sound of a word, read from its spelling (the voices give words, not sounds): shut for
+// m, b and p, lip on teeth for f and v, teeth together for most consonants and the round vowels (o, u, oo, ow),
+// open for e and i, wide for a; the widest on a shouted word. Repeats run together.
+const PAIRS = { th: 'narrow', sh: 'narrow', ch: 'narrow', ng: 'narrow', ck: 'narrow', gh: 'narrow', wh: 'narrow', ph: 'slight',
+  oo: 'narrow', ou: 'narrow', ow: 'narrow', oa: 'narrow', oi: 'narrow', oy: 'narrow', ue: 'narrow', ui: 'narrow',
+  ee: 'mid', ea: 'mid', ie: 'mid', ei: 'mid', ey: 'mid', ay: 'wide', ai: 'wide', aw: 'wide', au: 'wide' };
+const letterShape = (c) => ('mbp'.includes(c) ? 'closed' : 'fv'.includes(c) ? 'slight' : 'ou'.includes(c) ? 'narrow' : c === 'a' ? 'wide' : 'eiy'.includes(c) ? 'mid' : 'narrow');
+export function mouthShapes(word) {
+  const raw = String(word || '');
+  let w = raw.toLowerCase().replace(/[^a-z]/g, '');
+  if (w.length > 3 && w.endsWith('e') && !/[aeiouy]e$/.test(w)) w = w.slice(0, -1); // a silent e
+  const out = [];
+  for (let i = 0; i < w.length;) {
+    let s = PAIRS[w.slice(i, i + 2)]; let n = 2;
+    if (!s) { s = letterShape(w[i]); n = 1; }
+    if (s === 'wide' && raw.includes('!')) s = 'max';
+    if (out[out.length - 1] !== SHAPE[s]) out.push(SHAPE[s]);
+    i += n;
+  }
+  return out.length ? out : [SHAPE.mid];
+}
+
 // About how long a voice takes to say a line (2.6 words a second, a pause at each full stop).
 export const sayTime = (text) => { const w = String(text || '').split(/\s+/).filter(Boolean).length; return Math.max(0.8, w / 2.6 + (String(text).match(/[.!?]/g) || []).length * 0.25); };
 
@@ -106,13 +133,17 @@ export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
     if (!speech) return;
     const now = speech.audio && !speech.audio.paused && Number.isFinite(speech.audio.currentTime) ? speech.audio.currentTime : (performance.now() - speech.start) / 1000;
     if (speech.audio && Number.isFinite(speech.audio.duration) && speech.audio.duration > 0 && !speech.timed) { speech.times = wordTimes(speech.text, speech.audio.duration); speech.timed = true; }
-    if (speech.boundary) { jaw(performance.now() < speech.openTill ? speech.open : 0.05); } else {
+    if (speech.boundary) {
+      const t = performance.now(); const w = speech.said;
+      jaw(w && t < w.till ? at(w.shapes, (t - w.from) / (w.till - w.from)) : 0.05);
+    } else {
       const seg = speech.times.find((s) => now >= s.start && now < s.end);
-      if (seg) { if (seg !== speech.seg) { speech.seg = seg; speech.open = 0.45 + Math.random() * 0.5; } jaw(speech.open); } else jaw(0.05);
+      if (seg) { seg.shapes = seg.shapes || mouthShapes(seg.word); jaw(at(seg.shapes, (now - seg.start) / (seg.end - seg.start))); } else jaw(0.05);
       if (!speech.audio && now > (speech.times.length ? speech.times[speech.times.length - 1].end + 0.3 : 0)) { speech = null; afterSpeech(); return; }
     }
     raf = requestAnimationFrame(tick);
   }
+  const at = (shapes, f) => shapes[Math.min(shapes.length - 1, Math.max(0, Math.floor(f * shapes.length)))];
   function stopTalk() { if (raf) cancelAnimationFrame(raf); raf = 0; speech = null; }
   function afterSpeech() {
     clearTimeout(listenTimer);
@@ -123,16 +154,18 @@ export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
     clearTimeout(listenTimer);
     stopTalk();
     mood = ''; clearTimeout(moodTimer);
-    speech = { text, audio, start: performance.now(), times: wordTimes(text, sayTime(text)), boundary: false, openTill: 0, open: 0 };
+    speech = { text, audio, start: performance.now(), times: wordTimes(text, sayTime(text)), boundary: false, said: null };
     set('talking');
     raf = requestAnimationFrame(tick);
   }
-  // A word the browser's voice has reached: from then on its words move the mouth, not the estimate.
-  function word(len = 4) {
+  // A word the browser's voice has reached (its length, and where it starts in the line): from then on its
+  // words move the mouth, not the estimate.
+  function word(len = 4, from = -1) {
     if (!speech) speak('');
     speech.boundary = true;
-    speech.open = 0.45 + Math.random() * 0.5;
-    speech.openTill = performance.now() + Math.min(420, 90 + len * 45);
+    const text = from >= 0 ? (speech.text.slice(from).match(/^\S+/) || [''])[0] : '';
+    const t = performance.now();
+    speech.said = { from: t, till: t + Math.min(520, 90 + (text.length || len) * 55), shapes: text ? mouthShapes(text) : [SHAPE.mid, SHAPE.wide, SHAPE.narrow].slice(0, Math.max(1, Math.min(3, Math.round(len / 2)))) };
     if (!raf) raf = requestAnimationFrame(tick);
   }
   function quiet() { stopTalk(); afterSpeech(); }
@@ -156,7 +189,7 @@ export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
     return m;
   }
 
-  // ---- life: a blink now and then, a glance when idle -----------------------------------------------
+  // ---- life: a blink now and then, a glance or a whistle when idle -----------------------------------------------
   function blink() {
     clearTimeout(blinkTimer);
     blinkTimer = setTimeout(() => {
@@ -170,7 +203,10 @@ export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
   function glance() {
     clearTimeout(glanceTimer);
     glanceTimer = setTimeout(() => {
-      if (fxOn() && state === 'idle' && !mood) { const g = Math.random() < 0.5 ? 'lookLeft' : 'lookRight'; show(g); setTimeout(() => { if (state === 'idle' && !mood) draw(); }, 1200); }
+      if (fxOn() && state === 'idle' && !mood) {
+        const r = Math.random(); const g = r < 0.2 ? 'whistling' : r < 0.6 ? 'lookLeft' : 'lookRight';
+        show(g); setTimeout(() => { if (state === 'idle' && !mood) draw(); }, g === 'whistling' ? 2400 : 1200);
+      }
       glance();
     }, 14000 + Math.random() * 16000);
   }
