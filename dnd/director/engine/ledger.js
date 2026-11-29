@@ -473,6 +473,18 @@ H['pc.assign'] = (s, a, ctx) => {
   if (pc.playerId && !pc.ownerId) pc.ownerId = pc.playerId;
 };
 
+// The DM takes someone off the table (a phone that joined by mistake, or a player who has gone home).
+// Their character, if they had one, stays in the party with no player: the AI Director plays it.
+H['player.remove'] = (s, a, ctx) => {
+  hostOnly(ctx);
+  const p = s.players[a.pid];
+  if (!p) no('That player is not at the table.');
+  const pc = p.pcId && s.pcs[p.pcId];
+  if (pc && pc.playerId === p.id) { pc.playerId = null; pc.open = true; pc.borrow = null; }
+  delete s.players[p.id];
+  log(s, ctx, pc ? `${p.name} has left the table. ${pc.name} stays in the party, played by the DM for now.` : `${p.name} has left the table.`);
+};
+
 // Taking over a character: one with no player (a ready-made character the DM put in the party, or
 // one whose player left), or one its player has offered. The owner is remembered, so it can go back.
 const livingPcOf = (s, ctx) => { const p = s.players[ctx.pid]; return p && p.pcId && s.pcs[p.pcId] && !s.pcs[p.pcId].dead ? s.pcs[p.pcId] : null; };

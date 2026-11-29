@@ -1804,6 +1804,23 @@ const HANDLERS = {
       say(s, ctx, `${p.name} builds their own organism: ${o.name}, a ${o.phenotype}, in the seat of ${printed.hand || seat}.`, 'table');
     },
   },
+  // The host takes someone off the table (a phone that joined by mistake, or a player who has gone home).
+  // Their organism, if they had one, stays: the Director plays it until the host hands it on.
+  'player.remove': {
+    host: true,
+    run(s, a, ctx) {
+      const p = s.players[a.pid];
+      if (!p) throw new RuleError('That player is not at the table.');
+      const o = p.organismId ? s.organisms[p.organismId] : null;
+      if (o && o.borrow && o.playerId === a.pid) standInLeaves(s, ctx, o, 'they left the table');
+      else if (o && o.borrow && o.borrow.ownerId === a.pid) { o.borrow.ownerName = o.borrow.ownerName || p.name; o.borrow.ownerLeft = true; }
+      else if (o && o.playerId === a.pid) o.playerId = null;
+      for (const x of Object.values(s.organisms)) if (x.playerId === a.pid) x.playerId = null;
+      delete s.players[a.pid];
+      s.loot.order = (s.loot.order || []).filter((id) => s.organisms[id] && s.organisms[id].playerId);
+      say(s, ctx, o ? `${p.name} has left the table. ${o.name} stays, played by the Director for now.` : `${p.name} has left the table.`, 'table');
+    },
+  },
   release: {
     run(s, a, ctx) {
       const pid = ctx.role === 'host' && a.pid ? a.pid : ctx.pid;

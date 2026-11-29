@@ -1455,7 +1455,7 @@ function partyHtml() {
         <datalist id="itemlist">${[...srd.magicItems, ...srd.weapons, ...srd.armor, ...srd.gear].map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist>
         <div class="row"><button class="btn" data-act="rest.long">Long rest for everyone</button><button class="btn" data-act="time" data-h="1">+1 hour</button><button class="btn" data-act="time" data-h="8">+8 hours</button></div>
         ${state.loot.length ? `<div class="note gold">Unclaimed loot: ${esc(state.loot.map((x) => `${x.qty > 1 ? `${x.qty} × ` : ''}${x.name}`).join(', '))}</div>` : ''}</section>
-      <section class="card"><h3>Players at the table</h3>${players.map((p) => `<div class="row nw"><b class="grow">${esc(p.name)}</b><select style="max-width:220px" data-assign="${p.id}"><option value="">No character</option>${pcs.map((c) => `<option value="${c.id}" ${p.pcId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>`).join('') || '<div class="empty">Nobody has joined yet.</div>'}</section>
+      <section class="card"><h3>Players at the table</h3>${players.map((p) => `<div class="row nw"><b class="grow">${esc(p.name)}</b><select style="max-width:220px" data-assign="${p.id}"><option value="">No character</option>${pcs.map((c) => `<option value="${c.id}" ${p.pcId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><button class="btn sm" data-act="player.remove" data-id="${esc(p.id)}" title="Remove ${esc(p.name)} from the table">✕</button></div>`).join('') || '<div class="empty">Nobody has joined yet.</div>'}</section>
       <section class="card"><h3>Add a character</h3>
         <div class="small dim">A ready-made hero, with no player yet: the AI Director plays them until a player takes them over.</div>
         <div class="row nw"><select class="grow" data-bind="host.pg" data-live="1">${pregenList().map((x) => `<option value="${x.id}" ${ui.host.pg === x.id ? 'selected' : ''}>${esc(x.input.name)} · ${esc(x.role)}</option>`).join('')}</select><button class="btn" data-act="h.pregen">Add to the party</button></div>
@@ -1966,6 +1966,7 @@ const ACT = {
   'h.build': () => { ui.host.building = !ui.host.building; },
   'q.add': async () => { const q = ui.host.q || {}; if (await send({ type: 'pc.quick', name: q.name, cls: q.cls, level: q.level, ac: q.ac, hp: q.hp, init: q.init, passive: q.passive })) ui.host.q = { level: '1' }; },
   insp: (d) => { const p = state.pcs[d.id]; return send({ type: 'inspiration', pcId: d.id, give: !p.inspiration }); },
+  'player.remove': (d) => { const p = state.players[d.id]; if (!p) return null; const pc = p.pcId && state.pcs[p.pcId]; if (!confirm(pc ? `Remove ${p.name} from the table? ${pc.name} stays in the party, played by the DM.` : `Remove ${p.name} from the table?`)) return null; return send({ type: 'player.remove', pid: d.id }); },
   retire: (d) => { if (confirm(`Retire ${state.pcs[d.id].name}? They leave the party.`)) return send({ type: 'pc.retire', pcId: d.id }); return null; },
   newgame: () => { ui.newGame.open = true; },
   'newgame.no': () => { ui.newGame.open = false; },

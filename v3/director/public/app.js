@@ -1034,7 +1034,6 @@ function ownerWaitHtml(o) {
 // The host: who plays each body, and the stand-in and away controls.
 function hostSeatsCard() {
   const list = Object.values(state.organisms).filter((o) => o.playerId || o.borrow || o.open);
-  if (!list.length) return '';
   const rows = list.map((o) => {
     const b = o.borrow;
     const who = b && o.playerId ? `${b.byName}, standing in for ${b.ownerName}` : b ? `the Director (${b.ownerName}'s; the stand-in stepped away)` : o.playerId ? playerName(o) : 'nobody';
@@ -1045,7 +1044,12 @@ function hostSeatsCard() {
     if (o.playerId) btns.push(`<button class="btn sm${o.covered ? ' primary' : ''}" data-act="org.cover" data-id="${o.id}" title="${o.covered ? 'Their player is back: take this body back' : 'Their player is away: the Director plays this body until they are back'}">${o.covered ? 'Take back' : 'Player away'}</button>`);
     return `<div class="seat"><span class="who"><b>${esc(o.name.replace(/ of .*$/, ''))}</b> <span class="small dim">${esc(who)}${o.covered ? ' · Director while away' : ''}</span>${o.open ? ' <span class="chip warn">offered</span>' : ''}</span><span class="row">${btns.join('')}</span></div>`;
   }).join('');
-  return `<section class="card seats-card"><h3>Players and stand-ins</h3><div class="seats">${rows}</div></section>`;
+  const people = Object.entries(state.players || {}).map(([id, p]) => {
+    const o = p.organismId ? state.organisms[p.organismId] : null;
+    return `<div class="seat"><span class="who"><b>${esc(p.name)}</b> <span class="small dim">${o ? esc(o.name.replace(/ of .*$/, '')) : 'no organism yet'}${p.agreed ? '' : ' · has not agreed to session zero'}</span></span><span class="row"><button class="btn sm" data-act="player.remove" data-id="${esc(id)}" title="Remove ${esc(p.name)} from the table">Remove</button></span></div>`;
+  }).join('');
+  if (!rows && !people) return '';
+  return `<section class="card seats-card"><h3>Players and stand-ins</h3>${people ? `<div class="fl dim small">AT THE TABLE</div><div class="seats">${people}</div>` : ''}${rows ? `${people ? '<div class="fl dim small">BODIES</div>' : ''}<div class="seats">${rows}</div>` : ''}</section>`;
 }
 
 // ------------------------------------------------------------------ story seeds
@@ -2097,6 +2101,7 @@ const ACT = {
   'sd.sure': (d) => { ui.seeds.sure = d.id; },
   'sd.del': (d) => { ui.seeds.sure = ''; return send({ type: 'seed.remove', id: d.id }); },
   'si.take': (d) => send({ type: 'standin.take', organismId: d.id }),
+  'player.remove': (d) => { const p = (state.players || {})[d.id]; if (!p) return null; const o = p.organismId && state.organisms[p.organismId]; if (!confirm(o ? `Remove ${p.name} from the table? ${o.name} stays, played by the Director until you hand it on.` : `Remove ${p.name} from the table?`)) return null; return send({ type: 'player.remove', pid: d.id }); },
   'si.open': (d) => send({ type: 'standin.open', organismId: d.id, on: d.on === '1' }),
   'si.return': (d) => send({ type: 'standin.return', organismId: d.id }),
   'si.seen': (d) => send({ type: 'standin.seen', organismId: d.id }),

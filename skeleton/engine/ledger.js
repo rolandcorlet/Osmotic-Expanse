@@ -470,6 +470,17 @@ H['char.release'] = (s, a, ctx) => {
   ch.playerId = a.playerId || null;
   if (ch.playerId && s.players[ch.playerId]) s.players[ch.playerId].charId = ch.id;
 };
+// The host takes someone off the table (a phone that joined by mistake, or a player who has gone home).
+// Their character, if they had one, stays in the party with no player: the AI Director plays it.
+H['player.remove'] = (s, a, ctx) => {
+  hostOnly(ctx);
+  const p = s.players[a.pid];
+  if (!p) no('That player is not at the table.');
+  const ch = p.charId && s.chars[p.charId];
+  if (ch && ch.playerId === p.id) ch.playerId = null;
+  delete s.players[p.id];
+  story(s, ctx, 'event', ch ? `${p.name} has left the table. ${ch.name} stays in the party, played by the Director for now.` : `${p.name} has left the table.`);
+};
 H['char.notes'] = (s, a, ctx) => { const ch = ownChar(s, ctx, a.charId); ch.notes = str(a.text, 2000); };
 
 H.say = (s, a, ctx) => {
