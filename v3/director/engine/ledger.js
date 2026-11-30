@@ -1763,7 +1763,7 @@ const HANDLERS = {
   'face.set': {
     host: true,
     run(s, a) {
-      const faces = { man: 'Smiling man', bust: 'Man in a hat', guardian: 'Helmeted gorilla', pirate: 'Pirate', turtle: 'Turtle soldier', pictures: 'Gorilla (pictures)' };
+      const faces = { man: 'Smiling man', bust: 'Man in a hat', guardian: 'Helmeted gorilla', pirate: 'Pirate', turtle: 'Turtle soldier', gorilla: 'Gorilla in work pants', pictures: 'Gorilla (pictures)' };
       if (!faces[a.face]) throw new RuleError('That face is not one of the Director\'s.');
       if ((s.face || 'man') !== a.face) s.face = a.face;
     },

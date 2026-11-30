@@ -42,9 +42,9 @@ test("the 3D head's mouth: shut for m, round for oo, wide for a", async () => {
   assert.ok(sounds('cat').some(([open]) => open >= 0.7));
 });
 
-test('the faces to choose from: the five heads and the pictures; an unknown face is the man', async () => {
+test('the faces to choose from: the six heads and the pictures; an unknown face is the man', async () => {
   const { FACES, faceOf } = await import('../public/avatar.js');
-  assert.deepEqual(FACES.map(([id]) => id), ['man', 'bust', 'guardian', 'pirate', 'turtle', 'pictures']);
+  assert.deepEqual(FACES.map(([id]) => id), ['man', 'bust', 'guardian', 'pirate', 'gorilla', 'turtle', 'pictures']);
   assert.equal(faceOf({ face: 'pirate' }), 'pirate');
   assert.equal(faceOf({ face: 'dragon' }), 'man');
   assert.equal(faceOf(null), 'man');

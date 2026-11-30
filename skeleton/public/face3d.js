@@ -130,6 +130,7 @@ export const AVATARS = {
   bust: { name: 'Man in a hat', eyes: [[-0.059, 0.334], [0.174, 0.316]], eyeZ: 0.313, mouth: [0.039, 0.09], mouthHalf: 0.118, eyeHalf: [0.056, 0.022], brow: 0.405, look: [0.05, 0.25], span: 1.34, pivot: [0.05, 0.05, 0] },
   guardian: { name: 'Helmeted gorilla', eyes: [[-0.146, 0.1735], [0.1425, 0.1735]], eyeZ: 0.426, mouth: [0, -0.16], mouthHalf: 0.2, eyeHalf: [0.056, 0.022], brow: 0.25, look: [0, 0.16], span: 1.36, pivot: [0, -0.1, 0] },
   pirate: { name: 'Pirate', eyes: [[-0.118, 0.299], [0.135, 0.29]], eyeOn: [1, 0], eyeZ: 0.318, mouth: [0.01, 0.035], mouthHalf: 0.14, eyeHalf: [0.046, 0.021], brow: 0.36, look: [0, 0.24], span: 1.36, pivot: [0, 0, 0] },
+  gorilla: { name: 'Gorilla in work pants', eyes: [[-0.05, 0.6875], [0.0425, 0.6875]], eyeZ: 0.114, mouth: [0, 0.58], mouthHalf: 0.0625, eyeHalf: [0.019, 0.009], brow: 0.705, neck: 0.5, look: [0, 0.67], span: 0.44, pivot: [0, 0.55, 0] },
   turtle: { name: 'Turtle soldier', eyes: [[-0.073, 0.831], [0.071, 0.834]], eyeZ: 0.379, mouth: [0, 0.743], mouthHalf: 0.092, eyeHalf: [0.026, 0.017], brow: 0.86, neck: 0.66, look: [0, 0.775], span: 0.62, pivot: [0, 0.72, 0] },
 };
 export const AVATAR_IDS = Object.keys(AVATARS);

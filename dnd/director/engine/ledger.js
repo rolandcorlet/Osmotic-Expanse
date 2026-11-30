@@ -439,7 +439,7 @@ H['reply.length'] = (s, a, ctx) => {
 };
 
 // The AI Director's face on every screen (Roly, 30 Nov 2026): the host picks one of the heads, or the pictures.
-const FACES = { man: 'Smiling man', bust: 'Man in a hat', guardian: 'Helmeted gorilla', pirate: 'Pirate', turtle: 'Turtle soldier', pictures: 'Gorilla (pictures)' };
+const FACES = { man: 'Smiling man', bust: 'Man in a hat', guardian: 'Helmeted gorilla', pirate: 'Pirate', turtle: 'Turtle soldier', gorilla: 'Gorilla in work pants', pictures: 'Gorilla (pictures)' };
 H['face.set'] = (s, a, ctx) => {
   hostOnly(ctx);
   if (!FACES[a.face]) no('That face is not one of the Director\'s.');
