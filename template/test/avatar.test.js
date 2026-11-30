@@ -34,3 +34,10 @@ test("the new moods: a wince at damage, a raised brow at a lie, a whistle at a r
   assert.equal(moodOf('The party finishes a long rest.'), 'whistling');
   assert.equal(moodOf('Bryn rolls a natural 20 and the ghoul takes 12 damage.'), 'surprised');
 });
+
+test("the 3D head's mouth: shut for m, round for oo, wide for a", async () => {
+  const { sounds } = await import('../public/face3d.js');
+  assert.deepEqual(sounds('mum')[0], [0, 0]);
+  assert.ok(sounds('moon').some(([open, round]) => round === 1 && open > 0));
+  assert.ok(sounds('cat').some(([open]) => open >= 0.7));
+});

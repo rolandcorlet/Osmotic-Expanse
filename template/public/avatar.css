@@ -32,6 +32,11 @@
 .fx-off .dface.thinking { animation: none; box-shadow: 0 0 0 1px var(--line), 0 0 0 max(2px, calc(var(--face, 96px) * .04)) color-mix(in srgb, var(--warn-c) 30%, transparent); }
 @media (prefers-reduced-motion: reduce) { .dface.thinking { animation: none; } .dface img, .dface img.on { transition: none; } }
 
+/* The 3D head (face3d.js): its canvas fills the face; a still picture of it shows until it has loaded. */
+.dface3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dface3d img.dface3d-poster { opacity: 1; transition: opacity .35s ease; }
+.dface3d img.dface3d-poster.gone { opacity: 0; }
+
 /* Where it sits. A slot holds the face and keeps its place on the screen; nothing scrolls because of it. */
 .dface-slot { display: flex; align-items: center; justify-content: center; }
 .dface-slot:empty { display: none; }

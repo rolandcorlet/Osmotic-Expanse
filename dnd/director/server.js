@@ -199,6 +199,7 @@ const FILES = {
   '/flair.js': ['public/flair.js', 'text/javascript'],
   '/avatar.js': ['public/avatar.js', 'text/javascript'],
   '/avatar.css': ['public/avatar.css', 'text/css'],
+  '/face3d.js': ['public/face3d.js', 'text/javascript'],
   '/words.js': ['public/words.js', 'text/javascript'],
   '/engine/rules.js': ['engine/rules.js', 'text/javascript'],
   '/engine/dice.js': ['engine/dice.js', 'text/javascript'],
@@ -543,6 +544,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     // The Director's face (public/avatar): the pictures do not change, so a phone keeps them a day.
+    // The 3D head (public/avatar/man) and the part of three.js it needs: kept a day too.
+    const head = /^\/avatar\/(man\/(?:head-(?:full|mobile)\.glb|poster-(?:full|mobile)\.webp)|three-face\.js)$/.exec(url.pathname);
+    if (req.method === 'GET' && head && existsSync(join(here, 'public', 'avatar', head[1]))) {
+      const type = head[1].endsWith('.glb') ? 'model/gltf-binary' : head[1].endsWith('.js') ? 'text/javascript' : 'image/webp';
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=86400' });
+      res.end(readFileSync(join(here, 'public', 'avatar', head[1])));
+      return;
+    }
     const pose = /^\/avatar\/(full|mobile)\/([A-Za-z_0-9]+)\.webp$/.exec(url.pathname);
     if (req.method === 'GET' && pose && existsSync(join(here, 'public', 'avatar', pose[1], `${pose[2]}.webp`))) {
       res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400' });

@@ -1,4 +1,5 @@
-// The AI Director's face (Roly's avatar kit, 29 Nov 2026): the same file in the D&D Director, the Skeleton (and
+// The AI Director's face (Roly's avatar kit, 29 Nov 2026; the 3D head of 30 Nov in face3d.js, these pictures
+// where it cannot run): the same file in the D&D Director, the Skeleton (and
 // the template and every system made from it) and the Osmotic Expanse v3 Director, like flair.js.
 //
 // One face per screen, made once and moved into the screen's slot after each render (the pictures stay
@@ -18,6 +19,8 @@
 // Colours are the screen's own (--warn-c thinking, --accent talking), so the Colours tab changes them; with the
 // Effects setting Off (.fx-off on the body) or reduced motion the ring stays still and there is no blinking,
 // glancing or whistling.
+
+import { createFace3D, webglOk } from './face3d.js';
 
 const POSES = ['idle', 'listening', 'eyesClosed', 'angry', 'surprised', 'happy', 'alarmed', 'lookLeft', 'lookRight', 'prayToGod', 'facepalm', 'grimacing', 'eyebrowRaised', 'whistling'];
 // The six mouths, by how open they are: shut, lip on teeth, teeth together, open, wide, widest.
@@ -76,6 +79,38 @@ export function mouthShapes(word) {
 // About how long a voice takes to say a line (2.6 words a second, a pause at each full stop).
 export const sayTime = (text) => { const w = String(text || '').split(/\s+/).filter(Boolean).length; return Math.max(0.8, w / 2.6 + (String(text).match(/[.!?]/g) || []).length * 0.25); };
 
+// The Director's face (30 Nov 2026): the 3D head (face3d.js) where the browser can draw it, else the pictures.
+// One object for the screen either way; if the head fails to load, the pictures take its place in the slot.
+export function createFace(opts = {}) {
+  const want3d = typeof document !== 'undefined' && opts.style !== 'pictures' && webglOk();
+  if (!want3d) return createSpriteFace(opts);
+  let thinking = false;
+  let impl = null;
+  const api = {
+    el: null,
+    place(slot) { impl.place(slot); api.el = impl.el; },
+    think(on) { thinking = !!on; impl.think(on); },
+    speak(text, o) { impl.speak(text, o); },
+    word(len, from) { impl.word(len, from); },
+    quiet() { impl.quiet(); },
+    mime(text) { impl.mime(text); },
+    react(texts) { return impl.three3d ? impl.react(texts, moodOf) : impl.react(texts); },
+    set(s) { impl.set(s); },
+    get state() { return impl.state; },
+    destroy() { impl.destroy(); },
+  };
+  const fallBack = () => {
+    const old = impl;
+    impl = createSpriteFace(opts);
+    if (old.el.parentNode) old.el.replaceWith(impl.el);
+    api.el = impl.el;
+    impl.think(thinking);
+  };
+  impl = createFace3D({ ...opts, onFail: fallBack });
+  api.el = impl.el;
+  return api;
+}
+
 // The browser tab's icon: one letter for the screen (D Director, T Table, P Player), drawn in the theme's colours.
 const TAB_LETTER = { host: 'D', table: 'T', player: 'P' };
 export function setTabIcon(role) {
@@ -90,7 +125,8 @@ export function setTabIcon(role) {
   link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-export function createFace({ tier = 'mobile', base = '/avatar' } = {}) {
+// The pictures' face (Roly's gorilla): used where the 3D head cannot run (no WebGL) or would not load.
+function createSpriteFace({ tier = 'mobile', base = '/avatar' } = {}) {
   const el = document.createElement('div');
   el.className = 'dface idle';
   el.setAttribute('aria-hidden', 'true');
