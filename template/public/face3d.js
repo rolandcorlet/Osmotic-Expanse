@@ -119,25 +119,63 @@ function loudness(a) {
   return Math.sqrt(sum / a.buf.length);
 }
 
+// ---- the heads (Roly's Meshy models, 30 Nov 2026) ----------------------------------------------------------
+// Each head's own landmarks, measured on a front view of its model (x right, y up, the face looking down +z):
+// the middles of the eyes, how far the eyes' surface stands out (z), the middle of the closed mouth and half its
+// width, each eye's half-size, the brows' height, and where the camera looks (its middle and how tall a view).
+// The shaders work on the first head's (the man's) numbers; every other head is moved onto them (canon below).
+// eyeOn: which eyes move and close (the pirate's patch does not); neck: where the jaw stops pulling, in y.
+export const AVATARS = {
+  man: { name: 'Smiling man', eyes: [[-0.172, 0.252], [0.162, 0.252]], eyeZ: 0.448, mouth: [-0.005, -0.12], mouthHalf: 0.17, eyeHalf: [0.075, 0.032], brow: 0.345, look: [0, 0.2], span: 1.594, pivot: [0, 0, 0] },
+  bust: { name: 'Man in a hat', eyes: [[-0.059, 0.334], [0.174, 0.316]], eyeZ: 0.313, mouth: [0.039, 0.09], mouthHalf: 0.118, eyeHalf: [0.056, 0.022], brow: 0.405, look: [0.05, 0.25], span: 1.34, pivot: [0.05, 0.05, 0] },
+  guardian: { name: 'Helmeted gorilla', eyes: [[-0.146, 0.1735], [0.1425, 0.1735]], eyeZ: 0.426, mouth: [0, -0.16], mouthHalf: 0.2, eyeHalf: [0.056, 0.022], brow: 0.25, look: [0, 0.16], span: 1.36, pivot: [0, -0.1, 0] },
+  pirate: { name: 'Pirate', eyes: [[-0.118, 0.299], [0.135, 0.29]], eyeOn: [1, 0], eyeZ: 0.318, mouth: [0.01, 0.035], mouthHalf: 0.14, eyeHalf: [0.046, 0.021], brow: 0.36, look: [0, 0.24], span: 1.36, pivot: [0, 0, 0] },
+  turtle: { name: 'Turtle soldier', eyes: [[-0.073, 0.831], [0.071, 0.834]], eyeZ: 0.379, mouth: [0, 0.743], mouthHalf: 0.092, eyeHalf: [0.026, 0.017], brow: 0.86, neck: 0.66, look: [0, 0.775], span: 0.62, pivot: [0, 0.72, 0] },
+};
+export const AVATAR_IDS = Object.keys(AVATARS);
+// Canon: a turn, a scale (x from the eyes' spacing, y from eyes to mouth) and a depth that put this head's eyes
+// and mouth where the man's are. The shaders move the head in canon and put it back.
+const MAN = { mid: [-0.005, 0.252], gap: 0.334, drop: 0.372, z: 0.448 };
+function canon(a) {
+  const [[lx, ly], [rx, ry]] = a.eyes;
+  const mid = [(lx + rx) / 2, (ly + ry) / 2];
+  const th = Math.atan2(ry - ly, rx - lx);
+  const c = Math.cos(-th); const s = Math.sin(-th);
+  const rel = [a.mouth[0] - mid[0], a.mouth[1] - mid[1]];
+  const drop = -(s * rel[0] + c * rel[1]);
+  const sx = MAN.gap / Math.hypot(rx - lx, ry - ly); const sy = MAN.drop / drop;
+  const toY = (y) => (y - mid[1]) * sy + MAN.mid[1];
+  // canon -> the model's own place (for reading the lids' colour)
+  const back = (x, y) => { const u = (x - MAN.mid[0]) / sx; const v = (y - MAN.mid[1]) / sy; return [c * u + s * v + mid[0], -s * u + c * v + mid[1]]; };
+  return {
+    mid, rc: [c, s], scl: [sx, sy], eyeZ: a.eyeZ, mw: (a.mouthHalf * sx) / 0.17, browY: toY(a.brow),
+    eyeH: [a.eyeHalf[0] * sx, a.eyeHalf[1] * sy], eyeOn: a.eyeOn || [1, 1], neck: a.neck == null ? -0.64 : toY(a.neck), back,
+  };
+}
+
 // ---- the shaders' additions --------------------------------------------------------------------------
 // Positions are the model's own (metres-ish, the face looking down +z): mouth at y -0.12, eyes at y 0.25.
 const VERT_HEAD = `
-uniform float uJaw, uSmile, uPurse, uBrowL, uBrowR, uFurrow, uClose;
+uniform float uJaw, uSmile, uPurse, uBrowL, uBrowR, uFurrow, uClose, uEyeZ, uMW, uBrowY, uNeck;
+uniform vec2 uMid, uRc, uScl;
 varying vec3 vRest;
 `;
 const VERT_MOVE = `
-vec3 p = position;
+// Into canon (the man's numbers), moved there, and back.
+mat2 toC = mat2(uRc.x, uRc.y, -uRc.y, uRc.x);
+mat2 fromC = mat2(uRc.x, -uRc.y, uRc.y, uRc.x);
+vec3 p = vec3((toC * (position.xy - uMid)) * uScl + vec2(-0.005, 0.252), (position.z - uEyeZ) * uScl.x + 0.448);
 vRest = p;
 float front = smoothstep(-0.12, 0.2, p.z);
 // The jaw: everything under the lips turns down about a hinge in front of the ears. Inside the mouth the
 // change is sharp (between the teeth); out on the cheeks it spreads, so the skin stretches.
-float mx = 1.0 - smoothstep(0.15, 0.27, abs(p.x));
+float mx = 1.0 - smoothstep(0.15, 0.27, abs(p.x) / uMW);
 float yTop = mix(-0.02, -0.117, mx);
 float yFull = mix(-0.30, -0.137, mx);
 float wj = 1.0 - smoothstep(yFull, yTop, p.y);
-wj *= front * (1.0 - smoothstep(0.36, 0.5, abs(p.x))) * smoothstep(-0.64, -0.47, p.y);
+wj *= front * (1.0 - smoothstep(0.36, 0.5, abs(p.x))) * smoothstep(uNeck, uNeck + 0.17, p.y);
 // Lips together first (a closed mouth, m, b and p, a whistle): the smile's open band squeezes shut.
-float band = exp(-(p.x * p.x / 0.022 + pow(p.y + 0.12, 2.0) / 0.0022)) * front;
+float band = exp(-(p.x * p.x / (0.022 * uMW * uMW) + pow(p.y + 0.12, 2.0) / 0.0022)) * front;
 p.y += (-0.12 - p.y) * clamp(uClose, 0.0, 1.0) * 0.8 * band;
 float ang = uJaw * 0.17 * wj;
 vec3 q = p - vec3(0.0, 0.03, -0.12);
@@ -145,24 +183,25 @@ q = vec3(q.x, q.y * cos(ang) - q.z * sin(ang), q.y * sin(ang) + q.z * cos(ang));
 p = q + vec3(0.0, 0.03, -0.12);
 // The mouth: corners up (smile) or down; the lips pursed (in and forward) or drawn wide.
 float sx = abs(p.x);
-float corner = exp(-(pow(sx - 0.17, 2.0) / 0.0035 + pow(p.y + 0.11, 2.0) / 0.004)) * front;
+float corner = exp(-(pow(sx / uMW - 0.17, 2.0) / 0.0035 + pow(p.y + 0.11, 2.0) / 0.004)) * front;
 p.y += uSmile * 0.028 * corner;
 p.x += sign(p.x) * uSmile * 0.012 * corner;
-float lips = exp(-(p.x * p.x / 0.03 + pow(p.y + 0.125, 2.0) / 0.006)) * front;
+float lips = exp(-(p.x * p.x / (0.03 * uMW * uMW) + pow(p.y + 0.125, 2.0) / 0.006)) * front;
 p.x -= p.x * uPurse * 0.42 * lips;
 p.z += max(uPurse, 0.0) * 0.035 * lips;
 // The brows: each side lifts on its own; knitting draws them down and in.
 float side = smoothstep(-0.04, 0.04, p.x);
-float brow = exp(-pow(p.y - 0.345, 2.0) / 0.0045) * smoothstep(0.03, 0.09, sx) * (1.0 - smoothstep(0.3, 0.42, sx)) * front;
+float brow = exp(-pow(p.y - uBrowY, 2.0) / 0.0045) * smoothstep(0.03, 0.09, sx) * (1.0 - smoothstep(0.3, 0.42, sx)) * front;
 float lift = mix(uBrowL, uBrowR, side);
 p.y += lift * 0.032 * brow;
 float inner = 1.0 - smoothstep(0.08, 0.26, sx);
 p.y -= uFurrow * 0.024 * brow * (0.4 + 0.6 * inner);
 p.x -= sign(p.x) * uFurrow * 0.014 * brow * inner;
-vec3 transformed = p;
+vec3 transformed = vec3(fromC * ((p.xy - vec2(-0.005, 0.252)) / uScl) + uMid, (p.z - 0.448) / uScl.x + uEyeZ);
 `;
 const FRAG_HEAD = `
-uniform vec2 uGaze;
+uniform vec2 uGaze, uEyeH, uEyeOn;
+uniform float uMW;
 uniform vec3 uLidL, uLidR;
 uniform float uLid;
 varying vec3 vRest;
@@ -183,11 +222,12 @@ const FRAG_MAP = `
   lidCover = 0.0;
   for (int i = 0; i < 2; i++) {
     vec2 c = i == 0 ? vec2(-0.172, 0.252) : vec2(0.162, 0.252);
-    vec2 h = vec2(0.075, 0.032);
+    vec2 h = uEyeH;
     vec2 d = (vRest.xy - c) / h;
     float r = length(d);
     float inEye = (1.0 - smoothstep(0.7, 1.0, r)) * step(0.05, vRest.z);
-    float lidMask = (1.0 - smoothstep(1.05, 1.35, r)) * step(0.05, vRest.z);
+    float lidMask = (1.0 - smoothstep(1.05, 1.35, r)) * step(0.05, vRest.z) * (i == 0 ? uEyeOn.x : uEyeOn.y);
+    inEye *= i == 0 ? uEyeOn.x : uEyeOn.y;
     if (lidMask > 0.0) {
       vec2 shift = J * (uGaze * vec2(0.022, 0.011));
       vec4 eye = texture2D(map, vMapUv - shift);
@@ -205,7 +245,7 @@ const FRAG_MAP = `
   }
   // The open mouth: the stretched gap between the teeth is the dark inside of the mouth.
   {
-    float ax = abs(vRest.x);
+    float ax = abs(vRest.x) / uMW;
     float mx = 1.0 - smoothstep(0.15, 0.27, ax);
     float wj = 1.0 - smoothstep(mix(-0.30, -0.137, mx), mix(-0.02, -0.117, mx), vRest.y);
     float gap = smoothstep(0.0, 0.08, wj) * (1.0 - smoothstep(0.92, 1.0, wj)) * (1.0 - smoothstep(0.13, 0.19, ax)) * step(-0.2, vRest.y) * step(0.1, vRest.z);
@@ -217,7 +257,7 @@ const FRAG_MAP = `
 
 // The skin just above each eye, read from the head's own picture (where a ray from the front lands), for the
 // lids when the eyes close. In linear colour, as the shader works.
-function lidColours(T, model, uniforms) {
+function lidColours(T, model, uniforms, cn) {
   try {
     let map = null;
     model.traverse((o) => { if (o.isMesh && o.material.map) map = o.material.map; });
@@ -231,7 +271,8 @@ function lidColours(T, model, uniforms) {
     for (const [name, x] of [['uLidL', -0.172], ['uLidR', 0.162]]) {
       const sum = [0, 0, 0]; let n = 0;
       for (const [dx, dy] of [[-0.03, 0.04], [0, 0.042], [0.03, 0.04], [0, 0.05]]) {
-        ray.set(new T.Vector3(x + dx, 0.252 + dy, 3), new T.Vector3(0, 0, -1));
+        const [mx, my] = cn.back(x + dx, 0.252 + dy);
+        ray.set(new T.Vector3(mx, my, 3), new T.Vector3(0, 0, -1));
         const hit = ray.intersectObject(model, true)[0];
         if (!hit || !hit.uv) continue;
         const u = hit.uv.x - Math.floor(hit.uv.x); const v = hit.uv.y - Math.floor(hit.uv.y);
@@ -243,11 +284,12 @@ function lidColours(T, model, uniforms) {
   } catch (e) { /* the default skin tone stays */ }
 }
 
-export function createFace3D({ tier = 'mobile', base = '/avatar', onFail = null } = {}) {
+export function createFace3D({ tier = 'mobile', base = '/avatar', onFail = null, avatar = 'man' } = {}) {
+  let who = AVATARS[avatar] ? avatar : 'man';
   const el = document.createElement('div');
   el.className = 'dface dface3d idle';
   el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = `<img class="dface3d-poster" src="${base}/man/poster-${tier}.webp" alt="" draggable="false" decoding="async"><canvas class="dface3d-canvas"></canvas><div class="dface-ring"></div>`;
+  el.innerHTML = `<img class="dface3d-poster" src="${base}/${who}/poster-${tier}.webp" alt="" draggable="false" decoding="async"><canvas class="dface3d-canvas"></canvas><div class="dface-ring"></div>`;
   const poster = el.querySelector('img');
   const canvas = el.querySelector('canvas');
 
@@ -264,7 +306,7 @@ export function createFace3D({ tier = 'mobile', base = '/avatar', onFail = null 
   function draw() { el.className = `dface dface3d ${state}${mood && state !== 'talking' ? ` mood m-${mood}` : ''}${three ? ' live' : ''}`; }
   function set(s) { state = s; draw(); }
 
-  // ---- three.js: loaded once, when the face first goes on a screen ----
+  // ---- three.js: loaded once, when the face first goes on a screen; a new head swaps in (use) ----
   async function load() {
     if (!webglOk()) throw new Error('no WebGL');
     const T = await import(`${base}/three-face.js`);
@@ -276,14 +318,26 @@ export function createFace3D({ tier = 'mobile', base = '/avatar', onFail = null 
     const key = new T.DirectionalLight(0xffffff, 1.35); key.position.set(0.9, 1.1, 2.4); scene.add(key);
     const rim = new T.DirectionalLight(0xbcd4ff, 0.6); rim.position.set(-2, 0.6, -1.5); scene.add(rim);
     const camera = new T.PerspectiveCamera(22, 1, 0.1, 50);
-    camera.position.set(0, 0.24, 4.1);
-    camera.lookAt(0, 0.2, 0);
-    const gltf = await new T.GLTFLoader().loadAsync(`${base}/man/head-${tier}.glb`);
     const head = new T.Group();
-    head.add(gltf.scene);
-    head.position.set(0, 0, 0);
     scene.add(head);
-    const uniforms = { uLidL: { value: new T.Vector3(0.6, 0.38, 0.32) }, uLidR: { value: new T.Vector3(0.6, 0.38, 0.32) }, uClose: { value: 0 }, uJaw: { value: 0 }, uJawF: { value: 0 }, uSmile: { value: 0 }, uPurse: { value: 0 }, uBrowL: { value: 0 }, uBrowR: { value: 0 }, uFurrow: { value: 0 }, uGaze: { value: new T.Vector2() }, uLid: { value: 0 } };
+    const uniforms = {
+      uLidL: { value: new T.Vector3(0.6, 0.38, 0.32) }, uLidR: { value: new T.Vector3(0.6, 0.38, 0.32) }, uClose: { value: 0 }, uJaw: { value: 0 }, uJawF: { value: 0 },
+      uSmile: { value: 0 }, uPurse: { value: 0 }, uBrowL: { value: 0 }, uBrowR: { value: 0 }, uFurrow: { value: 0 }, uGaze: { value: new T.Vector2() }, uLid: { value: 0 },
+      uMid: { value: new T.Vector2() }, uRc: { value: new T.Vector2(1, 0) }, uScl: { value: new T.Vector2(1, 1) }, uEyeZ: { value: 0.448 }, uMW: { value: 1 },
+      uBrowY: { value: 0.345 }, uNeck: { value: -0.64 }, uEyeH: { value: new T.Vector2(0.075, 0.032) }, uEyeOn: { value: new T.Vector2(1, 1) },
+    };
+    three = { T, renderer, scene, camera, head, uniforms, model: null, id: null };
+    await loadModel(who);
+    fit();
+    draw();
+  }
+  let swapping = null;
+  async function loadModel(id) {
+    const { T, renderer, scene, camera, head, uniforms } = three;
+    const a = AVATARS[id];
+    const gltf = await new T.GLTFLoader().loadAsync(`${base}/${id}/head-${tier}.glb`);
+    if (gone) return;
+    const cn = canon(a);
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
       const m = o.material;
@@ -297,11 +351,36 @@ export function createFace3D({ tier = 'mobile', base = '/avatar', onFail = null 
       m.needsUpdate = true;
       o.frustumCulled = false;
     });
-    lidColours(T, gltf.scene, uniforms);
-    three = { T, renderer, scene, camera, head, uniforms };
-    fit();
+    // The old head goes (its geometry and pictures freed), the new one turns about its own neck.
+    if (three.model) {
+      head.remove(three.model);
+      three.model.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); for (const k of ['map', 'normalMap']) if (o.material[k]) o.material[k].dispose(); o.material.dispose(); } });
+    }
+    head.rotation.set(0, 0, 0);
+    head.position.set(a.pivot[0], a.pivot[1], a.pivot[2]);
+    gltf.scene.position.set(-a.pivot[0], -a.pivot[1], -a.pivot[2]);
+    head.add(gltf.scene);
+    const u = uniforms;
+    u.uMid.value.set(cn.mid[0], cn.mid[1]); u.uRc.value.set(cn.rc[0], cn.rc[1]); u.uScl.value.set(cn.scl[0], cn.scl[1]);
+    u.uEyeZ.value = cn.eyeZ; u.uMW.value = cn.mw; u.uBrowY.value = cn.browY; u.uNeck.value = cn.neck;
+    u.uEyeH.value.set(cn.eyeH[0], cn.eyeH[1]); u.uEyeOn.value.set(cn.eyeOn[0], cn.eyeOn[1]);
+    scene.updateMatrixWorld(true);
+    lidColours(T, gltf.scene, uniforms, cn);
+    // The camera: the head's own middle and height of view (22 degrees).
+    const dist = a.span / 2 / Math.tan((11 * Math.PI) / 180);
+    camera.position.set(a.look[0], a.look[1] + a.span * 0.025, dist);
+    camera.lookAt(a.look[0], a.look[1], 0);
+    three.model = gltf.scene; three.id = id;
     renderer.compile(scene, camera);
-    draw();
+  }
+  // Another head: the poster now, the model when it has loaded (the old one talks until then).
+  function use(id) {
+    if (!AVATARS[id] || id === who) return;
+    who = id;
+    poster.src = `${base}/${id}/poster-${tier}.webp`;
+    if (!three) return;
+    const go = () => { if (who === three.id) return null; const want = who; return loadModel(want).catch((e) => console.warn('That head did not load:', e && e.message)); };
+    swapping = (swapping || Promise.resolve()).then(go).then(() => { swapping = null; });
   }
   function fit() {
     if (!three) return;
@@ -446,7 +525,8 @@ export function createFace3D({ tier = 'mobile', base = '/avatar', onFail = null 
     el,
     three3d: true,
     place(slot) { if (slot && el.parentNode !== slot) slot.appendChild(el); if (slot) { ensure(); start(); } },
-    think, speak, word, quiet, mime, set,
+    think, speak, word, quiet, mime, set, use,
+    get avatar() { return who; },
     react(texts, moodOf) {
       let m = '';
       for (const t of [].concat(texts || [])) { const x = moodOf ? moodOf(t) : ''; if (x) { m = x; break; } }
@@ -457,6 +537,6 @@ export function createFace3D({ tier = 'mobile', base = '/avatar', onFail = null 
       return m;
     },
     get state() { return mood || state; },
-    destroy() { gone = true; if (raf) cancelAnimationFrame(raf); clearTimeout(moodTimer); clearTimeout(listenTimer); if (three) three.renderer.dispose(); el.remove(); },
+    destroy() { gone = true; if (raf) cancelAnimationFrame(raf); clearTimeout(moodTimer); clearTimeout(listenTimer); if (three) { three.renderer.dispose(); three.renderer.forceContextLoss(); } el.remove(); },
   };
 }

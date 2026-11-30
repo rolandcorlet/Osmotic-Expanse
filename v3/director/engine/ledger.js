@@ -84,6 +84,7 @@ export function restart(old, scenario, { keepPlayers = false, carry = true } = {
   const s = newSession(scenario);
   // The host's story seeds are a library, not one game's state: they stay, and the ad-lib setting with them.
   if (old && old.seeds) { s.seeds = clone(old.seeds); s.improv = old.improv || s.improv; }
+  if (old && old.face) s.face = old.face; // the Director keeps its face
   if (keepPlayers && old) {
     const same = old.scenarioId === scenario.id;
     s.zero = { ...s.zero, ...clone(old.zero || {}) };
@@ -1756,6 +1757,15 @@ const HANDLERS = {
       if (p.agreed) return;
       p.agreed = true;
       say(s, ctx, `${p.name} has read session zero and is ready.`, 'table');
+    },
+  },
+  // The AI Director's face on every screen (Roly, 30 Nov 2026): the host picks one of the heads, or the pictures.
+  'face.set': {
+    host: true,
+    run(s, a) {
+      const faces = { man: 'Smiling man', bust: 'Man in a hat', guardian: 'Helmeted gorilla', pirate: 'Pirate', turtle: 'Turtle soldier', pictures: 'Gorilla (pictures)' };
+      if (!faces[a.face]) throw new RuleError('That face is not one of the Director\'s.');
+      if ((s.face || 'man') !== a.face) s.face = a.face;
     },
   },
   // How long the AI Director's replies are (brain/length.js reads it): anyone at the table may choose.

@@ -10,7 +10,7 @@ import { genHtml, genActs, growHtml, growActs, codonLine } from '/gen.js';
 import { vial, gems, sigil, satchel, levelReady, levelFlash } from '/flair.js';
 import { termsIn } from '/engine/words.js';
 import { initMap, mapTabHtml, MAP_ACT, mapField } from '/map.js';
-import { createFace, setTabIcon } from '/avatar.js';
+import { createFace, setTabIcon, FACES, faceOf } from '/avatar.js';
 
 // The Bonded Domain of an organism's Phenotype (a Burst from another domain costs +2 ATP, +1 Stress).
 function myDomain(o) {
@@ -392,7 +392,7 @@ function render() {
     <div class="tabs">${tabs}</div>`);
   patch($('#nav'), role === 'player' && state && me() ? tabs : '');
   patch($('#main'), mainHtml());
-  if (face) { face.place($('.dface-slot')); faceWordNow(); }
+  if (face) { if (state) face.use(faceOf(state)); face.place($('.dface-slot')); faceWordNow(); }
   if (ui.jumpTop) {
     ui.jumpTop = false;
     const stack = $('#main .stack');
@@ -1625,6 +1625,15 @@ function tableHtml() {
 }
 
 // --------------------------------------------------------------------- host
+// The AI Director's face on the host's Run screen (Roly, 30 Nov 2026), and the quick change of face for every screen.
+function hostFaceCard() {
+  const d = state.director || {};
+  const now = faceOf(state);
+  return `<section class="card host-face"><div class="row nw"><div class="dface-slot host"></div><div class="grow host-face-side">
+    <b>The AI Director</b><small class="dim" id="face-word"></small>
+    <span class="small dim">${d.mode === 'off' ? 'Off: you run the table.' : d.thinking ? 'Working on its turn…' : 'Ready.'}</span>
+    <label class="fld"><span class="fl">Face (every screen)</span><select data-faceset="1">${FACES.map(([id, n]) => `<option value="${id}"${id === now ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div></div></section>`;
+}
 function hostHtml() {
   if (ui.tab === 'sheets') {
     const L = state.loot || {};
@@ -1640,7 +1649,7 @@ function hostHtml() {
   if (ui.tab === 'voice') return `<div class="stack" style="max-width:760px">${voiceCard()}</div>`;
   return `<div class="lay-host">
     <div class="col">${hostSceneCard()}${hostSeatsCard()}</div>
-    <div class="col">${hostAskCard()}${hostWaitingCard()}</div>
+    <div class="col">${face ? hostFaceCard() : ''}${hostAskCard()}${hostWaitingCard()}</div>
     <div class="col">${hostFightCard()}${hostToolsCard()}${shareItem() ? hostShareCard() : hostZeroCard()}</div>
   </div>`;
 }
@@ -1861,7 +1870,7 @@ function directorHtml() {
   const provs = d.providers || [];
   const pv = provs.find((x) => x.id === d.provider) || { id: 'gemini', name: 'Google Gemini', key: 'required', group: 'cloud', hint: '', base: '' };
   const phase = { idle: 'Waiting for the players', thinking: 'Thinking…', proposal: 'Waiting for your approval', error: 'Stopped on a problem' }[d.phase] || '';
-  const settings = `<section class="card fill"><h3>${face ? '<span class="face-head"><span class="dface-slot small"></span>The AI Director</span>' : 'The AI Director'}<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
+  const settings = `<section class="card fill"><h3>The AI Director<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
     <div class="scroll" data-scroll="dset" style="display:flex;flex-direction:column;gap:12px">
       <div class="fld"><span class="fl">Who runs the table</span>
         <div class="seg">${[['off', 'Off: a person'], ['copilot', 'Co-pilot: you approve'], ['auto', 'Auto: it runs']].map(([id, name]) => `<button class="${d.mode === id ? 'on' : ''}" data-act="d.mode" data-id="${id}">${name}</button>`).join('')}</div>
@@ -2339,6 +2348,7 @@ function onField(e) {
     ui.host.enc[k][t.dataset.f] = t.dataset.f === 'count' ? Number(t.value) : t.value;
     return;
   }
+  if (t.dataset.faceset) { if (e.type === 'change') send({ type: 'face.set', face: t.value }); return; }
   if (t.dataset.dmodel) { if (e.type === 'change' && t.value) sendDirector({ op: 'config', model: t.value }); return; }
   if (t.dataset.dprov) { if (e.type === 'change') sendDirector({ op: 'config', provider: t.value }); return; }
   if (t.dataset.dctx) { if (e.type === 'change') sendDirector({ op: 'config', numCtx: Number(t.value) }); return; }

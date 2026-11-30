@@ -108,6 +108,7 @@ export function restart(old, adventure, { keepPlayers = true, keepCharacters = t
   }
   s.seeds = (old.seeds || []).slice();
   s.nextId = Math.max(old.nextId || 1, 1);
+  if (old.face) s.face = old.face; // the Director keeps its face
   // The DM's maps come along: what is shown always, the pictures and zones when it is the same adventure.
   if (old.map) {
     s.map.show = { ...s.map.show, ...(old.map.show || {}) };
@@ -435,6 +436,15 @@ H['reply.length'] = (s, a, ctx) => {
   s.replyLength = a.length;
   const p = ctx.pid && s.players[ctx.pid];
   log(s, ctx, `${isHost(ctx) ? 'The DM' : p ? p.name : 'The table'} asked for ${names[a.length].toLowerCase()} replies from the Director.`);
+};
+
+// The AI Director's face on every screen (Roly, 30 Nov 2026): the host picks one of the heads, or the pictures.
+const FACES = { man: 'Smiling man', bust: 'Man in a hat', guardian: 'Helmeted gorilla', pirate: 'Pirate', turtle: 'Turtle soldier', pictures: 'Gorilla (pictures)' };
+H['face.set'] = (s, a, ctx) => {
+  hostOnly(ctx);
+  if (!FACES[a.face]) no('That face is not one of the Director\'s.');
+  if ((s.face || 'man') === a.face) return;
+  s.face = a.face;
 };
 
 H.join = (s, a, ctx) => {

@@ -20,7 +20,7 @@
 // Effects setting Off (.fx-off on the body) or reduced motion the ring stays still and there is no blinking,
 // glancing or whistling.
 
-import { createFace3D, webglOk } from './face3d.js';
+import { createFace3D, webglOk, AVATARS, AVATAR_IDS } from './face3d.js';
 
 const POSES = ['idle', 'listening', 'eyesClosed', 'angry', 'surprised', 'happy', 'alarmed', 'lookLeft', 'lookRight', 'prayToGod', 'facepalm', 'grimacing', 'eyebrowRaised', 'whistling'];
 // The six mouths, by how open they are: shut, lip on teeth, teeth together, open, wide, widest.
@@ -81,9 +81,13 @@ export const sayTime = (text) => { const w = String(text || '').split(/\s+/).fil
 
 // The Director's face (30 Nov 2026): the 3D head (face3d.js) where the browser can draw it, else the pictures.
 // One object for the screen either way; if the head fails to load, the pictures take its place in the slot.
+// use(id) changes the face for the whole game (the host picks it, state.face): one of the heads, or 'pictures'.
+export const FACES = [...AVATAR_IDS.map((id) => [id, AVATARS[id].name]), ['pictures', 'Gorilla (pictures)']];
+export const faceOf = (s) => (s && FACES.some(([id]) => id === s.face) ? s.face : 'man');
 export function createFace(opts = {}) {
-  const want3d = typeof document !== 'undefined' && opts.style !== 'pictures' && webglOk();
-  if (!want3d) return createSpriteFace(opts);
+  const can3d = typeof document !== 'undefined' && webglOk();
+  let who = opts.style === 'pictures' ? 'pictures' : AVATARS[opts.avatar] ? opts.avatar : 'man';
+  let failed = !can3d;
   let thinking = false;
   let impl = null;
   const api = {
@@ -96,17 +100,30 @@ export function createFace(opts = {}) {
     mime(text) { impl.mime(text); },
     react(texts) { return impl.three3d ? impl.react(texts, moodOf) : impl.react(texts); },
     set(s) { impl.set(s); },
+    use(id) {
+      if (!id || id === who || !FACES.some(([f]) => f === id)) return;
+      who = id;
+      if (id === 'pictures') { if (impl.three3d) swap(createSpriteFace(opts)); return; }
+      if (failed) return;
+      if (impl.three3d) impl.use(id); else swap(make3d());
+    },
+    get avatar() { return who; },
     get state() { return impl.state; },
     destroy() { impl.destroy(); },
   };
-  const fallBack = () => {
+  // The new face takes the old one's place in its slot, thinking if the Director still is.
+  function swap(next) {
     const old = impl;
-    impl = createSpriteFace(opts);
-    if (old.el.parentNode) old.el.replaceWith(impl.el);
+    impl = next;
+    const slot = old.el.parentNode;
+    if (slot) old.el.replaceWith(impl.el);
     api.el = impl.el;
     impl.think(thinking);
-  };
-  impl = createFace3D({ ...opts, onFail: fallBack });
+    if (slot) impl.place(slot);
+    old.destroy();
+  }
+  function make3d() { return createFace3D({ ...opts, avatar: who, onFail: () => { failed = true; swap(createSpriteFace(opts)); } }); }
+  impl = !failed && who !== 'pictures' ? make3d() : createSpriteFace(opts);
   api.el = impl.el;
   return api;
 }

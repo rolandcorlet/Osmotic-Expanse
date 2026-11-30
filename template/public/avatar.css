@@ -42,4 +42,5 @@
 .dface-slot:empty { display: none; }
 .dface-slot.big { --face: clamp(120px, 22vh, 240px); }
 .dface-slot.small { --face: 64px; }
-.dface-slot.tiny { --face: 44px; }
+.dface-slot.tiny { --face: 88px; } /* the players' (twice the 30 Nov size) */
+.dface-slot.host { --face: clamp(110px, 19vh, 200px); } /* the host's Run screen */

@@ -118,6 +118,7 @@ details>summary:hover{color:var(--ink)}
 .story{display:flex;flex-direction:column;gap:8px}
 /* The Director's face (avatar.css): beside the story on the table, in the story's title on a phone, in the Director tab */
 .face-row{display:flex;gap:12px;flex:1;min-height:0;align-items:flex-start}.face-row>.story{align-self:stretch;min-width:0}
+.host-face{flex:none}.host-face>.row{flex-wrap:nowrap;align-items:center}.host-face-side{display:flex;flex-direction:column;gap:4px;min-width:0}.host-face-side select{width:100%}
 .face-head{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}.face-word{display:inline-flex;flex-direction:column;line-height:1.1}.face-word small{font-weight:400;letter-spacing:0;text-transform:none}
 .story .narr{font-family:var(--tale);font-size:16.5px;line-height:1.6;padding:8px 12px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:0 8px 8px 0}
 .story .say{font-size:14.5px}

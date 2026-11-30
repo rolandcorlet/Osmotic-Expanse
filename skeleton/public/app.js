@@ -7,7 +7,7 @@ import { initScene, updateScene, rollD20, effectsMode, setEffects } from '/scene
 import { vial, gems, sigil, seal, levelFlash } from '/flair.js';
 import { glossaryOf, termsIn } from '/engine/words.js';
 import { initMap, mapTabHtml, MAP_ACT, mapField } from '/map.js';
-import { createFace, setTabIcon } from '/avatar.js';
+import { createFace, setTabIcon, FACES, faceOf } from '/avatar.js';
 import * as MAPE from '/engine/map.js';
 // flair.js gives HTML; this puts it in the tree (a span or div with no box of its own).
 const raw = (html, tag = 'span') => { const e = document.createElement(tag); e.style.display = 'contents'; e.innerHTML = html; return e; };
@@ -587,7 +587,9 @@ function hostPlay() {
         h('button', { onclick: async () => { if (ui.narrate.trim() && await act({ type: 'narrate', text: ui.narrate })) { ui.narrate = ''; render(); } } }, 'Narrate'))),
     h('div', { class: 'side' },
       proposalCard,
-      h('div', { class: 'card' }, h('div', { class: 'row' }, faceSlot('small'), h('h2', { class: 'grow' }, 'AI Director'), d && d.busy ? h('span', { class: 'pill acc' }, 'thinking…') : null, replyBtn()),
+      // The AI Director's face, larger on the host's play screen, and the quick change of face for every screen (Roly, 30 Nov 2026).
+      h('div', { class: 'card' }, h('div', { class: 'row host-face' }, faceSlot('host'), h('div', { class: 'grow host-face-side' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'AI Director'), d && d.busy ? h('span', { class: 'pill acc' }, 'thinking…') : null, replyBtn()),
+          h('label', { class: 'fld' }, h('span', {}, 'Face (every screen)'), h('select', { onchange: (e) => act({ type: 'face.set', face: e.target.value }) }, ...FACES.map(([id, n]) => opt(id, n, faceOf(S) === id)))))),
         h('div', { class: 'row' }, h('select', { onchange: (e) => act({ type: 'director.mode', mode: e.target.value }) }, opt('off', 'Off: I run the table', S.director.mode === 'off'), opt('approve', 'Co-pilot: I approve each turn', S.director.mode === 'approve'), opt('auto', 'On: answers every player', S.director.mode === 'auto'))),
         h('div', { class: 'row' }, h('input', { id: 'host-note', class: 'grow', placeholder: 'A word to the Director (optional)', value: ui.hostNote, oninput: (e) => { ui.hostNote = e.target.value; } }),
           h('button', { class: 'go', onclick: async () => { const r = await post('/api/director', { reason: 'The host asks you to continue.', hostNote: ui.hostNote }); if (!r.ok) toast(r.error); ui.hostNote = ''; } }, 'Director, go')),
@@ -964,6 +966,7 @@ function render() {
   const scrolls = {}; document.querySelectorAll('[data-key]').forEach((el) => { scrolls[el.dataset.key] = [el.scrollTop, el.scrollHeight - el.clientHeight - el.scrollTop < 30]; });
   document.getElementById('tabs').replaceChildren(...tabs.map(([k, label]) => h('button', { class: ui.tab === k ? 'on' : '', onclick: () => { ui.tab = k; store.set(`tab-${ROLE}`, k); render(); } }, label)));
   document.getElementById('main').replaceChildren(view());
+  face.use(faceOf(S));
   face.place(document.querySelector('.dface-slot'));
   faceWord();
   watchRequest();

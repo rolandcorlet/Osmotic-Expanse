@@ -525,6 +525,15 @@ H['player.remove'] = (s, a, ctx) => {
   delete s.players[p.id];
   story(s, ctx, 'event', ch ? `${p.name} has left the table. ${ch.name} stays with the party and sits out fights until someone takes them over.` : `${p.name} has left the table.`);
 };
+// The AI Director's face on every screen (Roly, 30 Nov 2026): the host picks one of the heads, or the pictures.
+const FACES = { man: 'Smiling man', bust: 'Man in a hat', guardian: 'Helmeted gorilla', pirate: 'Pirate', turtle: 'Turtle soldier', pictures: 'Gorilla (pictures)' };
+H['face.set'] = (s, a, ctx) => {
+  hostOnly(ctx);
+  if (!FACES[a.face]) no('That face is not one of the Director\'s.');
+  if ((s.face || 'man') === a.face) return;
+  s.face = a.face;
+};
+
 // How long the AI Director's replies are (brain/length.js reads it): anyone at the table may choose.
 H['reply.length'] = (s, a, ctx) => {
   const names = { short: 'Short', standard: 'Standard', long: 'Long' };

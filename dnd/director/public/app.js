@@ -11,7 +11,7 @@ import * as SEEDS from '/engine/seeds.js';
 import { initScene, updateScene, rollD20, effectsMode, setEffects } from './scene.js';
 import { vial, gems, sigil, seal, satchel, levelReady, levelFlash } from './flair.js';
 import { glossyHtml, initWords } from './words.js';
-import { createFace, setTabIcon } from './avatar.js';
+import { createFace, setTabIcon, FACES, faceOf } from './avatar.js';
 import * as MAPE from '/engine/map.js';
 
 // ------------------------------------------------------------------ basics
@@ -337,7 +337,7 @@ function render() {
     <div class="tabs">${tabs}</div>`);
   patch($('#nav'), role !== 'home' && state ? tabs : '');
   patch($('#main'), mainHtml());
-  if (face) { face.place($('.dface-slot')); faceWordNow(); }
+  if (face) { if (state) face.use(faceOf(state)); face.place($('.dface-slot')); faceWordNow(); }
   watchRequest();
   if (ui.focusAttack) { const c = document.getElementById('attack-card'); if (c) { ui.focusAttack = false; c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
 }
@@ -1245,7 +1245,7 @@ function directorHtml() {
   const provs = d.providers || [];
   const pv = provs.find((x) => x.id === d.provider) || { id: 'gemini', name: 'Google Gemini', key: 'required', group: 'cloud', hint: '', base: '' };
   const phase = { idle: 'Waiting for the players', thinking: 'Thinking…', proposal: 'Waiting for your approval', error: 'Stopped on a problem' }[d.phase] || '';
-  const settings = `<section class="card fill"><h3>${face ? '<span class="face-head"><span class="dface-slot small"></span>The AI Director</span>' : 'The AI Director'}<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
+  const settings = `<section class="card fill"><h3>The AI Director<span class="right"><span class="chip${d.phase === 'error' ? ' no' : d.on ? ' ok' : ''}">${d.mode === 'off' ? 'Off' : esc(phase)}</span></span></h3>
     <div class="scroll" data-scroll="dset" style="display:flex;flex-direction:column;gap:12px">
       <div class="fld"><span class="fl">Who runs the table</span>
         <div class="seg">${[['off', 'Off: a person'], ['copilot', 'Co-pilot: you approve'], ['auto', 'Auto: it runs']].map(([id, name]) => `<button class="${d.mode === id ? 'on' : ''}" data-act="d.mode" data-id="${id}">${name}</button>`).join('')}</div>
@@ -1471,6 +1471,15 @@ function askRollCard() {
     <div class="row"><input type="text" class="grow" style="min-width:140px" data-bind="host.ask.reason" data-k="ask.reason" value="${esc(A.reason)}" placeholder="What for (the player sees this)"><div class="seg" style="flex-wrap:nowrap">${[['', '—'], ['adv', 'Adv'], ['dis', 'Dis']].map(([id, n]) => `<button class="${A.adv === id ? 'on' : ''}" data-act="h.askadv" data-v="${id}">${n}</button>`).join('')}</div><button class="btn primary" data-act="h.ask" ${A.pcs.length ? '' : 'disabled'}>Ask</button></div>
     ${state.requests.length ? `<div class="fl dim small">Waiting</div>${state.requests.map((q) => `<div class="row nw small"><span class="grow">${esc((state.pcs[q.pcId] || {}).name)}: ${q.kind === 'initiative' ? 'initiative' : q.kind === 'death' ? 'death save' : q.skill ? `${esc(skillName(q.skill))} DC ${q.dc}` : `${ABN[q.ability]} ${q.kind} DC ${q.dc}`}${q.reason ? ` · <span class="dim">${esc(q.reason)}</span>` : ''}</span><button class="btn sm" data-act="h.rollfor" data-id="${q.id}" title="Roll it for them">Roll for them</button><button class="btn sm" data-act="h.cancel" data-id="${q.id}">✕</button></div>`).join('')}` : ''}</section>`;
 }
+// The AI Director's face on the host's Run screen (Roly, 30 Nov 2026), and the quick change of face for every screen.
+function hostFaceCard() {
+  const d = state.director || {};
+  const now = faceOf(state);
+  return `<section class="card host-face"><div class="row nw"><div class="dface-slot host"></div><div class="grow host-face-side">
+    <b>The AI Director</b><small class="dim" id="face-word"></small>
+    <span class="small dim">${d.mode === 'off' ? 'Off: you run the table.' : d.thinking ? 'Working on its turn…' : 'Ready.'}</span>
+    <label class="fld"><span class="fl">Face (every screen)</span><select data-faceset="1">${FACES.map(([id, n]) => `<option value="${id}"${id === now ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div></div></section>`;
+}
 function hostRunHtml() {
   const foes = foesHere();
   const pcs = Object.values(state.pcs);
@@ -1480,7 +1489,7 @@ function hostRunHtml() {
     <div class="col scroll" data-scroll="r1">${hostSceneCard()}${picturesCard()}${clocksCard()}
       <section class="card"><h3>Quests</h3>${state.quests.map((q) => `<div class="row nw small"><button class="chip${q.done ? ' ok' : ''}" data-act="quest" data-id="${q.id}">${q.done ? '✓' : '○'}</button><span class="grow${q.done ? ' faint' : ''}">${esc(q.text)}</span></div>`).join('') || '<div class="empty">None.</div>'}
         <div class="row nw"><input type="text" class="grow" data-k="h.quest" data-bind="host.quest" value="${esc(ui.host.quest)}" placeholder="New quest"><button class="btn sm" data-act="quest.add">Add</button></div></section></div>
-    <div class="col">${storyCard({ input: narr })}</div>
+    <div class="col">${face ? hostFaceCard() : ''}${storyCard({ input: narr })}</div>
     <div class="col scroll" data-scroll="r3">${fightCard()}
       ${!state.fight && foes.some((f) => !f.dead) ? `<section class="card"><div class="row wrap"><button class="btn primary grow" data-act="fight.start">Start a fight here</button><button class="btn" data-act="fight.startauto" title="Roll everyone's initiative now">…rolling for everyone</button>${foes.some((f) => f.hidden && !f.dead) ? '<button class="btn" data-act="foe.reveal">Reveal hidden</button>' : ''}</div></section>` : ''}
       <section class="card"><h3>Monsters here<span class="right"><button class="btn sm" data-act="tab" data-t="encounter">Add</button></span></h3>${foes.length ? foes.map(foeCard).join('') : '<div class="empty">None here.</div>'}</section>
@@ -2148,6 +2157,7 @@ function onField(e) {
   }
   if (t.dataset.assign) { if (e.type === 'change') { const pcId = t.value; if (pcId) send({ type: 'pc.assign', pcId, pid: t.dataset.assign }); else { const p = state.players[t.dataset.assign]; if (p && p.pcId) send({ type: 'pc.assign', pcId: p.pcId, pid: '' }); } } return; }
   if (t.dataset.artlink) { if (e.type === 'change') { if (ui.artSug) delete ui.artSug[t.dataset.artlink]; artLink(t.dataset.artlink, t.value); } return; }
+  if (t.dataset.faceset) { if (e.type === 'change') send({ type: 'face.set', face: t.value }); return; }
   if (t.dataset.autorules) { if (e.type === 'change') send({ type: 'auto.set', rules: t.checked }); return; }
   if (t.dataset.autoscale) { if (e.type === 'change') send({ type: 'auto.set', scale: t.value }); return; }
   if (t.dataset.dmodel) { if (e.type === 'change' && t.value) sendDirector({ op: 'config', model: t.value }); return; }

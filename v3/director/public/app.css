@@ -285,6 +285,7 @@ details>summary{cursor:pointer;color:var(--dim);font-size:13px}
 @media (min-width:760px){.showbar{grid-template-columns:repeat(4,1fr)}}
 
 /* The Director's face (avatar.css, Roly 29 Nov): on the table, in the story's title on a phone, in the Director tab */
+.host-face{flex:none}.host-face>.row{flex-wrap:nowrap;align-items:center}.host-face-side{display:flex;flex-direction:column;gap:4px;min-width:0}.host-face-side select{width:100%}
 .face-head{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}.face-word{display:inline-flex;flex-direction:column;line-height:1.1}.face-word small{font-weight:400;letter-spacing:0;text-transform:none}
 .dface-slot.big{margin-bottom:6px}
 @media (max-height:700px){.dface-slot.big{--face:96px}}

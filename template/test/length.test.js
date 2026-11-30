@@ -21,3 +21,15 @@ test("anyone at the table picks short, standard or long replies; the Director's 
   assert.ok(!checkNarration(`${'word '.repeat(200)}what now?`, T.s, mod).some((f) => /^Long/.test(f.text)), 'long: 200 words is fine');
   assert.throws(() => T.as('p1', { type: 'reply.length', length: 'huge' }), /short, standard or long/);
 });
+
+test("the host picks the Director's face for every screen; players cannot", () => {
+  const T = table();
+  T.as('p1', { type: 'join', name: 'Ann' });
+  assert.equal(T.s.face, undefined);
+  T.host({ type: 'face.set', face: 'turtle' });
+  assert.equal(T.s.face, 'turtle');
+  assert.throws(() => T.as('p1', { type: 'face.set', face: 'man' }), /Only the Director/);
+  assert.throws(() => T.host({ type: 'face.set', face: 'dragon' }), /not one of the Director's/);
+  T.host({ type: 'face.set', face: 'pictures' });
+  assert.equal(T.s.face, 'pictures');
+});
