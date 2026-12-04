@@ -188,3 +188,13 @@ test('a big battle map is cut into zones that cover all of it, never more than s
   }
   assert.equal(MAP.zonesFromSiteMap(20, 20).length, 9);
 });
+
+// 4 Dec: a move that named nobody listed everyone here to the player, a hidden creature too.
+test('a hidden creature is never named to a player when a move is refused', () => {
+  const T = table(4);
+  diver(T, 'p1', 0);
+  T.host({ type: 'creature.add', base: mod.bestiary.creatures[0].id, count: 1, hidden: true });
+  const hidden = Object.values(T.s.creatures).find((k) => k.hidden);
+  assert.throws(() => T.as('p1', { type: 'map.move', who: 'nobody at all' }), (e) => /Name who moves/.test(e.message) && !e.message.includes(hidden.name));
+  assert.throws(() => T.host({ type: 'map.move', who: 'nobody at all' }), (e) => e.message.includes(hidden.name));
+});

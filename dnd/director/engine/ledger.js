@@ -40,7 +40,8 @@ export function attempt(state, action, ctx) {
   } catch (e) {
     if (!(e instanceof RuleError) && !/\bdice\b|\bd20\b|not a dice/i.test(e.message || '')) throw e;
     const kind = e instanceof RuleError ? e.kind || 'rule' : 'rule';
-    const out = { status: kind === 'noop' ? 'nochange' : 'refused', state, assumed: [], message: e.message, options: (e.options || []).slice(0, 30), hint: e.hint || '' };
+    const unseen = ctx && ctx.role !== 'host' ? new Set(Object.values(state.foes || {}).filter((f) => f.hidden).map((f) => f.name)) : new Set();
+    const out = { status: kind === 'noop' ? 'nochange' : 'refused', state, assumed: [], message: e.message, options: (e.options || []).filter((o) => !unseen.has(o)).slice(0, 30), hint: e.hint || '' };
     return { ...out, text: explain(out) };
   }
 }
@@ -154,21 +155,26 @@ function ownPc(s, ctx, pcId) {
 }
 const hostOnly = (ctx) => { if (!isHost(ctx)) no('Only the Dungeon Master can do that.'); };
 
+// Who may know a monster is there: the DM (and the AI Director, who plays as the DM) always, a player only once
+// it is revealed. A hidden monster's name in a refusal told the players about an ambush (4 Dec).
+const seenBy = (ctx, foe) => !foe.hidden || !ctx || isHost(ctx);
 // A target written "pc:id" or "foe:id", or just a name. A near miss is taken (and said, with ctx).
 function target(s, ref, ctx = null) {
   const r = String(ref || '').trim();
   const [k, id] = r.split(':');
+  // A monster still hidden is not there for a player: it cannot be named, attacked or found by a near miss.
+  const foes = Object.values(s.foes).filter((x) => seenBy(ctx, x));
   if (k === 'pc' && s.pcs[id]) return { kind: 'pc', id, o: s.pcs[id] };
-  if (k === 'foe' && s.foes[id]) return { kind: 'foe', id, o: s.foes[id] };
+  if (k === 'foe' && s.foes[id] && seenBy(ctx, s.foes[id])) return { kind: 'foe', id, o: s.foes[id] };
   const low = r.toLowerCase();
   const pc = Object.values(s.pcs).find((x) => x.id === r || x.name.toLowerCase() === low);
   if (pc) return { kind: 'pc', id: pc.id, o: pc };
-  const foe = Object.values(s.foes).find((x) => x.id === r || x.name.toLowerCase() === low);
+  const foe = foes.find((x) => x.id === r || x.name.toLowerCase() === low);
   if (foe) return { kind: 'foe', id: foe.id, o: foe };
   // A near miss ("Grisk the bugbear", "Goblin scout1"): the party first, then the monsters here.
   const pc2 = NAMES.pick(Object.values(s.pcs), r, (x) => [x.id, x.name]);
   if (pc2) { assume(ctx, `"${r}" is ${pc2.name}.`); return { kind: 'pc', id: pc2.id, o: pc2 }; }
-  const here = Object.values(s.foes).filter((x) => x.siteId === s.scene.siteId);
+  const here = foes.filter((x) => x.siteId === s.scene.siteId);
   const foe2 = NAMES.pick(here.filter((x) => !x.dead), r, (x) => [x.id, x.name]) || NAMES.pick(here, r, (x) => [x.id, x.name]);
   if (foe2) { assume(ctx, `"${r}" is ${foe2.name}.`); return { kind: 'foe', id: foe2.id, o: foe2 }; }
   return null;
@@ -2197,7 +2203,7 @@ function rangedFx(s, ctx, fk, tk, range) {
 H['map.move'] = (s, a, ctx) => {
   const m = mapUp(s);
   const t = target(s, a.who, ctx);
-  if (!t) refuse(`Name who moves. Here: ${[...Object.values(s.pcs).map((p) => p.name), ...Object.values(s.foes).filter((f) => f.siteId === s.scene.siteId && !f.dead).map((f) => f.name)].join(', ')}.`, [...partyNames(s), ...foeNamesHere(s)]);
+  if (!t) refuse(`Name who moves. Here: ${[...Object.values(s.pcs).map((p) => p.name), ...Object.values(s.foes).filter((f) => f.siteId === s.scene.siteId && !f.dead && seenBy(ctx, f)).map((f) => f.name)].join(', ')}.`, [...partyNames(s), ...foeNamesHere(s)]);
   if (t.kind === 'foe') { hostOnly(ctx); if (t.o.siteId !== s.scene.siteId) no(`${t.o.name} is not at this place.`); } else ownPc(s, ctx, t.id);
   if (t.o.dead) nop(`${t.o.name} cannot move: ${t.kind === 'pc' ? 'they are dead' : 'it is down'}.`);
   placeEveryone(s, ctx);

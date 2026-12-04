@@ -295,3 +295,33 @@ test('two monsters never share a name, even when one is added with a number of i
   const names = Object.values(T.s.foes).map((f) => f.name);
   assert.equal(new Set(names).size, names.length, names.join(', '));
 });
+
+// 4 Dec: a refusal's "Choose from" list named the goblins still hidden in an ambush to the player.
+test('a hidden monster is never named to a player in a refusal, and cannot be attacked by name', async () => {
+  const { attempt } = await import('../engine/ledger.js');
+  const { makeRng } = await import('../engine/dice.js');
+  const { adventure } = await import('./helpers.js');
+  const T = table();
+  const pc = hero(T, 'p1', 'Bryn');
+  T.host({ type: 'foe.add', monster: 'goblin', count: 1 });
+  T.host({ type: 'foe.add', monster: 'bugbear', count: 1, hidden: true });
+  const bugbear = Object.values(T.s.foes).find((f) => f.hidden);
+  const ctx = (role, pid) => ({ role, pid, rng: makeRng(3), now: 5000, adventure, srd });
+  const tries = [
+    { type: 'attack', pcId: pc.id, attack: pc.attacks[0].id, target: 'nobody' },
+    { type: 'attack', pcId: pc.id, attack: pc.attacks[0].id, target: bugbear.name },
+    { type: 'attack', pcId: pc.id, attack: pc.attacks[0].id, target: `foe:${bugbear.id}` },
+    { type: 'hp.set', target: 'zzz', hp: 1 },
+    { type: 'map.move', who: 'zzz' },
+  ];
+  for (const a of tries) {
+    const r = attempt(T.s, a, ctx('player', 'p1'));
+    assert.notEqual(r.status, 'done', `${a.type} ${a.target || a.who} is refused`);
+    assert.ok(!/bugbear/i.test(r.text) || a.target === bugbear.name, `${a.type}: the refusal does not name the bugbear (${r.text})`);
+    assert.ok(!r.options.some((o) => /bugbear/i.test(o)), `${a.type}: the choices do not name the bugbear`);
+  }
+  // The DM (and the AI Director, who plays as the DM) still sees and names it.
+  const h = attempt(T.s, { type: 'damage', target: 'zzz', amount: 1 }, ctx('host', null));
+  assert.ok(h.options.some((o) => /bugbear/i.test(o)), 'the DM is told every monster here');
+  assert.equal(attempt(T.s, { type: 'damage', target: bugbear.name, amount: 1 }, ctx('host', null)).status, 'done');
+});

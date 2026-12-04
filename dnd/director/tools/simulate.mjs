@@ -9,6 +9,7 @@
 // A wipe in more than one run in ten sets the exit code to 1.
 
 import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { ADVENTURES } from '../data/adventures/index.js';
 import { withConverted, findAdventure } from './adventures.mjs';
 import { prepareSrd } from '../engine/library.js';
@@ -19,7 +20,7 @@ const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] :
 const srd = JSON.parse(readFileSync(new URL('../../data/srd.engine.json', import.meta.url), 'utf8'));
 const lib = new URL('../library/library.json', import.meta.url);
 withConverted(!args.includes('--no-library'));
-prepareSrd(srd, { adventures: ADVENTURES, libraryFile: !args.includes('--no-library') && existsSync(lib) ? lib.pathname : null });
+prepareSrd(srd, { adventures: ADVENTURES, libraryFile: !args.includes('--no-library') && existsSync(lib) ? fileURLToPath(lib) : null });
 const which = args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
 const list = which ? [findAdventure(which)].filter(Boolean) : ADVENTURES.filter((a) => (a.sites || []).some((s) => (s.foes || []).length));
 if (which && !list.length) { console.log(`No adventure "${which}". Adventures: ${ADVENTURES.map((a) => a.id).join(', ')}.`); process.exit(2); }

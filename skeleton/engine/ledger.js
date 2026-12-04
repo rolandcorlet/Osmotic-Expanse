@@ -1174,7 +1174,7 @@ function onTheMap(s, ctx, ak, tk, range) {
 H['map.move'] = (s, a, ctx) => {
   const m = mapUp(s);
   const t = target(s, a.who);
-  const hereNames = () => [...Object.values(s.chars).map((c) => c.name), ...Object.values(s.creatures).filter((k) => k.siteId === s.scene.siteId && !k.down).map((k) => k.name)].join(', ');
+  const hereNames = () => [...Object.values(s.chars).map((c) => c.name), ...Object.values(s.creatures).filter((k) => k.siteId === s.scene.siteId && !k.down && (!k.hidden || ctx.role === 'host')).map((k) => k.name)].join(', '); // a hidden creature is never named to a player
   if (!t) no(`Name who moves. Here: ${hereNames()}.`);
   if (t.kind === 'creature') { hostOnly(ctx); if (t.o.siteId !== s.scene.siteId) no(`${t.o.name} is not at this place.`); } else ownChar(s, ctx, t.id);
   if (t.o.down) no(`${t.o.name} cannot move: they are down.`);

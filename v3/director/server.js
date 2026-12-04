@@ -136,7 +136,13 @@ let director = null; // the AI Director: created once the session is loaded
 
 // The players whose screens are open now (Roly, 29 Nov: someone logging on could not take over the body of
 // a player who was not there). A body whose player is not connected can be stood in for.
-const onlinePids = () => [...new Set([...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid))];
+// A phone whose live stream is held back asks for the Ledger instead (/api/poll): it is connected too, for 20
+// seconds after it last asked (4 Dec, as the D&D Director).
+const polled = new Map(); // pid -> when it last asked
+const onlinePids = () => {
+  const now = Date.now();
+  return [...new Set([...[...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid), ...[...polled].filter(([, t]) => now - t < 20000).map(([p]) => p)])];
+};
 function payloadFor(role, pid) {
   const view = { ...viewFor(state, role, pid), online: onlinePids() };
   return director ? { ...view, director: director.view(role) } : view;
@@ -596,7 +602,6 @@ load();
 // A stand-in whose phone has gone (Roly, 18 Nov): after 90 seconds with no screen open for them, the
 // Director plays the body, and it goes back to them by itself when they reconnect. Only stand-ins:
 // for an owner, "Player away" stays the host's call.
-const polled = new Map();
 const goneSince = new Map();
 const connected = (pid) => [...screens].some((x) => x.pid === pid) || Date.now() - (polled.get(pid) || 0) < 20000;
 setInterval(() => {

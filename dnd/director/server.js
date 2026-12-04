@@ -137,7 +137,15 @@ let director = null; // the AI Director: created once the session is loaded
 
 // The players whose screens are open now (Roly, 29 Nov: someone logging on could not take over the
 // character of a player who was not there). A character whose player is not connected can be taken over.
-const onlinePids = () => [...new Set([...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid))];
+// A phone whose live stream is held back (a tunnel, a proxy) asks for the Ledger every two seconds instead
+// (/api/poll): it is connected too, for 20 seconds after it last asked (4 Dec: such a player's character
+// could be taken over while they played).
+const polled = new Map(); // pid -> when it last asked
+const onlinePids = () => {
+  const now = Date.now();
+  for (const [p, t] of polled) if (now - t >= 20000) polled.delete(p);
+  return [...new Set([...[...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid), ...polled.keys()])];
+};
 function payloadFor(role, pid) {
   const view = { ...viewFor(state, role, pid), online: onlinePids() };
   return director ? { ...view, director: director.view(role) } : view;
@@ -606,7 +614,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/poll') {
       const who = access(req, q);
       if (!who.role) { json(res, 403, who); return; }
-      if (q.pid) polled.set(q.pid, Date.now());
+      if (who.role === 'player' && q.pid) polled.set(q.pid, Date.now());
       json(res, 200, payloadFor(who.role, q.pid || null));
       return;
     }
@@ -800,7 +808,6 @@ function startTunnel() {
 }
 
 load();
-const polled = new Map();
 
 // The autosave: every five minutes while the game is changing, one slot per game (and its backup copy).
 let autoSeq = -1;

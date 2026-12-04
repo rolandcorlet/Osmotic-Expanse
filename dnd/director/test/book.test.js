@@ -3,12 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { compileFile } from '../tools/compile-book.mjs';
 import * as BOOK from '../engine/book.js';
 import { table, hero, srd } from './helpers.js';
 
-const bookFile = new URL('../../data/srd.json', import.meta.url).pathname;
-const engFile = new URL('../../data/srd.engine.json', import.meta.url).pathname;
+// fileURLToPath, not .pathname: a folder with a space in its name (or any Windows drive) is not a path that way.
+const bookFile = fileURLToPath(new URL('../../data/srd.json', import.meta.url));
+const engFile = fileURLToPath(new URL('../../data/srd.engine.json', import.meta.url));
 const by = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
 const S = by(srd.spells);
 const M = by(srd.monsters);
