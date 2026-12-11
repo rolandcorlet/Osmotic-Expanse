@@ -14,6 +14,8 @@ import * as R from '../engine/rules.js';
 import { wordsBrief, wordFlags, wordAsk, wordsUsed, glossInline } from './words.js';
 import { dropForeign } from './foreign.js';
 import { lengthLine, wordLimit, tooLongAsk } from './length.js';
+import { notClear } from '../engine/unclear.js';
+import { rulesFor } from '../data/kit/society.js';
 
 export const INSTRUCTIONS = readFileSync(new URL('./instructions.md', import.meta.url), 'utf8');
 const MAX_STEPS = 16;
@@ -308,13 +310,24 @@ export function briefing(state, scenario, bestiary, { reason = '', hostNote = ''
     L.push('');
   }
   {
-    const cards = Object.values(state.cast || {});
+    const all = Object.values(state.cast || {});
+    // Open threads come first: unfinished business that stays in front of the Director until it is settled.
+    const threads = all.filter((c) => c.kind === 'thread' && c.open !== false).sort((a, b) => b.lastSeq - a.lastSeq);
+    const cards = all.filter((c) => !(c.kind === 'thread' && c.open !== false));
+    const placeName = (id) => (scenario.sites.find((x) => x.id === id) || {}).name || id;
+    const facts = (c) => c.facts.slice(-3).map((f) => `${f.text}${f.seen ? '' : ' [players not told]'}`).join('; ') || 'no facts yet';
+    if (threads.length) {
+      L.push(`# UNFINISHED BUSINESS (${threads.length} open: what the Cohort's own words and deeds set in motion. The world has not forgotten. ${state.improv === 'page' ? 'This game is kept on the page: let one come due only at the site where it began' : 'When the scene gives one room, let it come due through the people here'}; call settle_thread when one truly ends. Oaths are not here: they are listed with their organism)`);
+      for (const c of threads.slice(0, 10)) L.push(`- ${c.name} (begun at ${placeName(c.siteId)}${c.siteId === site.id ? ', HERE' : ''}): ${facts(c)}`);
+      if (threads.length > 10) L.push(`${threads.length - 10} more: use recall.`);
+      L.push('');
+    }
     if (cards.length) {
       const here = cards.filter((c) => c.siteId === site.id);
       const recent = cards.filter((c) => c.siteId !== site.id).sort((a, b) => b.lastSeq - a.lastSeq).slice(0, 6);
       const origin = { page: 'from the page', table: 'came up at the table', improvised: 'you made this up: it is canon now' };
-      const line = (c) => `- ${c.name} (${c.kind}, first met at ${(scenario.sites.find((x) => x.id === c.siteId) || {}).name || c.siteId}; ${origin[c.origin] || c.origin}): ${c.facts.slice(-3).map((f) => `${f.text}${f.seen ? '' : ' [players not told]'}`).join('; ') || 'no facts yet'}`;
-      L.push(`# PEOPLE, PLACES AND THREADS THE TABLE HAS MET (${cards.length} on record; keep them consistent)`);
+      const line = (c) => `- ${c.name} (${c.kind}${c.kind === 'thread' ? `, settled: ${c.outcome || 'done'}` : `, first met at ${placeName(c.siteId)}`}; ${origin[c.origin] || c.origin}): ${facts(c)}`;
+      L.push(`# PEOPLE, PLACES AND THREADS THE TABLE HAS MET (${cards.length} on record; keep them consistent: someone the Cohort helped, cheated, spared or shamed remembers it and treats them accordingly)`);
       for (const c of here) L.push(line(c));
       if (recent.length) { if (here.length) L.push('From earlier:'); for (const c of recent) L.push(line(c)); }
       const rest = cards.length - here.length - recent.length;
@@ -379,6 +392,16 @@ export function briefing(state, scenario, bestiary, { reason = '', hostNote = ''
   const lastLine = [...(state.story || [])].reverse().find((e) => e.kind === 'say');
   if (lastLine && lastLine.pre && !((state.players || {})[lastLine.pid] || {}).organismId) {
     L.push(`# BEFORE PLAY: ${lastLine.who} has joined but has not chosen an organism yet. They are talking to you out of the story, as a guide at the table. Answer what they asked in a few plain sentences: what this game is, what a word means, what the organisms on offer are like and which might suit them, how session zero works. Do not set a scene, do not narrate the adventure, and call no tools that change the world. You may use look_up_rules. End on one short question that helps them get ready.`);
+  }
+  // What was said that cannot be acted on yet (engine/unclear.js), and the book's own rule for what was just
+  // tried (data/kit/society.js rulesFor). Not before play: a player with no organism is only asking questions.
+  {
+    const lastNarr = [...(state.story || [])].reverse().find((e) => e.kind === 'narration');
+    const said = (state.story || []).filter((e) => e.kind === 'say' && e.orgId && !e.pre && e.seq > (lastNarr ? lastNarr.seq : -1)).slice(-4);
+    const loose = notClear(state, scenario, site, said, lastNarr ? lastNarr.text : '');
+    if (loose.length) { L.push('# NOT CLEAR YET (ask before anything else: one short question to that player, then stop. No roll, no call and no outcome on a guess)'); for (const x of loose) L.push(`- ${x.who} said "${x.said}" but ${x.why}.${x.choices.length ? ` The choices here: ${x.choices.join('; ')}.` : ''}`); }
+    const cards = rulesFor(said.map((e) => e.text));
+    if (cards.length) { L.push('# THE RULE BOOK ON WHAT WAS JUST TRIED (run it this way: the same roll, the same cost, the same result. Do not make up another rule; the tools still do the rolling, and what this site prints still comes first)'); for (const c of cards) L.push(`- ${c.name} (${c.where}): ${c.rule.join(' ')}`); }
   }
   if (lengthLine(state)) L.push(lengthLine(state));
   L.push(`# YOUR MOVE${reason ? ` (${reason})` : ''}. If the world must change, make the calls that pay for it first, then narrate in plain text and end on one question.`);

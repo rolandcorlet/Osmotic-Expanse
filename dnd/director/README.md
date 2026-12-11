@@ -153,7 +153,9 @@ open until they are settled.
 A human DM asks. When a player says "I attack" with several enemies and none named, names no spell, no way on
 or no thing ("I open it"), or says too little to act on, the briefing lists it under NOT CLEAR YET with the
 choices the scene has (`engine/unclear.js`), and the AI asks one short question and stops: no roll and no
-outcome on a guess. It is told not to ask when the meaning is plain, and to ask only once.
+outcome on a guess. It is told not to ask when the meaning is plain, and to ask only once. A "yes" or an "ok"
+to a yes-or-no question ("Do you open it?") is taken as the answer it is, and "same" is clear when another
+player has just said what they do.
 
 ## Rule cards
 

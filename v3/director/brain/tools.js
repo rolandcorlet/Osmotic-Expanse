@@ -804,7 +804,7 @@ export const TOOLS = [
   },
   {
     name: 'remember',
-    description: 'Write a person, faction, place or thread into the table\'s memory so it stays consistent for the rest of the game: when you give someone a name, a player names something, or a fact about someone is settled at the table (a debt, a grudge, a promise, what they want). One short fact in plain words. Calling it again with the same name adds a fact to the same card. Set seen false only for a fact the players have not been told.',
+    description: 'Write a person, faction, place or thread into the table\'s memory so it stays consistent for the rest of the game: when you give someone a name, a player names something, or a fact about someone is settled at the table (a debt, a grudge, a promise, what they want). A thread is unfinished business the Cohort\'s own words or deeds set in motion: it stays in front of you until you call settle_thread. One short fact in plain words. Calling it again with the same name adds a fact to the same card. Set seen false only for a fact the players have not been told.',
     parameters: obj({ name: S('The name the table uses, for example "the drone clerk" or "Reader-Behind-Nine-Urn".'), kind: S('What it is: a person, a faction, a place, or a thread (a debt, a grudge, a promise, a claim: something unresolved).', { enum: ['person', 'faction', 'place', 'thread'] }), fact: S('One short fact worth remembering.'), seen: B('False only when the players have not been told this.') }, ['name', 'kind', 'fact']),
     run(a, T) {
       const nm = String(a.name || '').trim().toLowerCase().replace(/^the /, '');
@@ -814,6 +814,17 @@ export const TOOLS = [
       if (no) return { refused: no };
       const k = Object.values(T.state.cast || {}).find((c) => c.name.toLowerCase() === String(a.name).trim().toLowerCase());
       return { remembered: true, card: k ? { name: k.name, origin: k.origin, facts: k.facts.length } : null };
+    },
+  },
+  {
+    name: 'settle_thread',
+    description: 'Close a thread shown under UNFINISHED BUSINESS when it has truly come to its end in play: the debt was paid, the grudge answered, the claim heard, the one who got away dealt with. Say how it ended in one short line; that stays on record. Do not settle a thread just because the Cohort left: it waits for them. This is for threads only: an Oath shown as OPEN is closed with settle_oath, which pays its price.',
+    parameters: obj({ name: S('The thread\'s name as UNFINISHED BUSINESS shows it.'), outcome: S('One short line on how it ended, and who ended it.') }, ['name', 'outcome']),
+    run(a, T) {
+      const no = T.do({ type: 'cast.settle', name: a.name, outcome: a.outcome });
+      // Settled twice, or not a thread: harmless. A note, not a refusal.
+      if (no && /^Nothing to (do|settle)/.test(no)) return { note: `Nothing changed: ${no}` };
+      return no ? { refused: no } : { settled: true };
     },
   },
   {

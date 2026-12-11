@@ -43,3 +43,26 @@ export function lookUp(query, glossary = []) {
   for (const g of glossary) { const s = score(`${g.word} ${g.plain}`.toLowerCase()) + (words.includes(g.word.toLowerCase()) ? 3 : 0); if (s) hits.push({ s, card: { kind: 'word', name: g.word, in_plain_words: g.plain } }); }
   return hits.sort((a, b) => b.s - a.s).slice(0, 4).map((h) => h.card);
 }
+
+// The core rule for what a player has just said they try (from the D&D Director, 11 Dec 2026), so the Director
+// runs it as the book has it and not from memory. Only deeds the book has a rule of their own for; a plain
+// look, walk or word brings nothing. Each entry: the words that name the deed, and the core rule's id.
+const DEEDS = [
+  [/\b(harvest(s|ing)?|carv(e|es|ing) (it|them|the|up|out)|cut(s|ting)? (what|it up|them up|the (body|bodies|carcass|kill))|butcher(s|ing)?)\b/i, 'harvest'],
+  [/\b(i|we) (swear|vow|promise|give my word|give our word)\b|\bmy oath\b|\bon my (name|oath)\b/i, 'oaths'],
+  [/\b(we|i) (rest|make camp|take a (rest|breather|reconstitution))\b|\b(let'?s|can we|shall we) rest\b|\breconstitut/i, 'rest'],
+  [/\b(chase|pursue|run (it|him|her|them) down|go after (it|him|her|them)|flee|run for it|outrun|get away from)\b/i, 'chase'],
+  [/\b(dying|bleeding out|drag (him|her|them|it) (clear|out|back)|stabili[sz]e|bring (him|her|them) back|is (he|she|it) dead)\b/i, 'dying'],
+  [/\b(close in|close the distance|back off|fall back|keep my distance|drift (in|out|closer|away)|get (in )?(close|closer) to)\b/i, 'bands'],
+];
+export function rulesFor(lines, limit = 2) {
+  const out = [];
+  for (const line of lines || []) {
+    for (const [re, id] of DEEDS) {
+      if (!re.test(String(line || '')) || out.some((x) => x.id === id)) continue;
+      const q = CORE.find((x) => x.id === id);
+      if (q) out.push({ id, name: q.name, where: q.ch, rule: q.rule });
+    }
+  }
+  return out.slice(0, limit);
+}
