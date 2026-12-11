@@ -51,7 +51,7 @@
     { "id": "tide", "name": "The Tide", "size": 6, "ticks": "When the divers rest, fight loudly, or fail a roll with a Blackout.", "fills": "The cathedral floods: every diver must make an Abyssal Brawn + Swim roll to reach the surface." }
   ],
   "npcs": [
-    { "name": "Auntie Pell", "role": "Dock boss", "want": "The bell, and her cut.", "voice": "Dry, slow, never quite smiling.", "secret": "She sold the map twice." }
+    { "name": "Auntie Pell", "role": "Dock boss", "want": "The bell, and her cut.", "voice": "Dry, slow, never quite smiling.", "at": ["dock"], "knows": ["The cathedral's bell chamber is reached through the nave.", "The current on the causeway takes the breath out of careless divers.", "The Saltmark crew went out days ago and has not come back."], "secret": "She sold the map twice." }
   ],
   "rules": [
     { "id": "flood", "when": "full tide", "do": "say", "say": "The cathedral floods: every diver must make an Abyssal Brawn + Swim roll to reach the surface." }

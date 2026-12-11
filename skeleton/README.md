@@ -29,6 +29,20 @@ and the **player** address for phones on the same Wi-Fi. Options: `--port 8790`,
 * **Memory:** everything said in a game is kept (`saves/games/<game>/`) and searched by the Director's recall and on
   the **Chronicle** tab. A chapter of the chronicle is written each time the party leaves a place and at **End the
   night** (by the AI when the Director is on, else plainly), and the Director reads the latest three.
+* **Consequences (11 Dec 2026, from the D&D Director):** a promise, a debt, a threat or a mercy is kept as a
+  **thread**. It stays in front of the Director as unfinished business, wherever the party goes, until it is
+  settled: the Director says how it ended, or the host presses **Settle** on the Chronicle tab's memory card
+  (**Reopen** brings it back). People the party helped or wronged are played accordingly.
+* **Asking when it is not clear:** when a player's words leave out what decides the outcome ("I attack" with two
+  enemies, "let's go" with two ways on, "I use my ability" with none named, a bare "ok"), the Director asks that
+  player one short question, with the choices the scene really has, and does nothing until they answer.
+* **The game's own rule, in front of the Director:** when a player names an ability, a condition, a rest, a combat
+  action (in a fight) or something one of the module's rulings answers, the Director is shown that rule in the
+  module's own words and runs it as written. Looking a rule up now finds it by any form of the word ("guarding"
+  finds Guard), with the section named in the question first.
+* **People:** an adventure's people can say where they are met (`at`) and what they can tell when asked (`knows`),
+  beside what they hide (`secret`). The Director is shown the people of the place it is in, and the host sees them
+  with the place's clues on the **World** tab. Players are never sent any of it.
 * **Saved games** on the **Game** tab: save under a name, load one (Undo brings back the game before), delete;
   an autosave keeps one slot per game every five minutes while it changes (`saves/slots/`).
 * The host runs the table from the **Play** and **World** tabs, or turns the **AI Director** on: it answers every
@@ -116,6 +130,7 @@ engine/   dice.js, odds.js     random dice and the d6 pool's exact odds (from th
           core.js              damage, strain, the snag table, health
           schema.js            the module format: templates and checks (the one source of truth)
           module.js            loading, saving and searching a module
+          unclear.js           what a player said that cannot be acted on yet, for the Director to ask about
           ledger.js            the game state and every action on it
 brain/    director.js          one AI Director turn: briefing, tool calls, narration, checks
           tools.js             the Director's tools

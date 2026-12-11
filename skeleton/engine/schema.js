@@ -161,7 +161,7 @@ export const TEMPLATES = {
   "rules?": [ { "id": "flood", "when": "full tide", "do": "say", "say": "The city floods." } ],   // rules that hold everywhere in the adventure
   "quests": [ { "id": "bell", "text": "Raise the glass bell.", "doneAt?": ["dock"] } ],
   "clocks?": [ { "id": "tide", "name": "The Tide", "size": 6, "ticks": "Every time the divers rest or fail loudly.", "fills": "The city floods." } ],
-  "npcs?": [ { "name": "Auntie Pell", "role": "Dock boss", "want": "Her share.", "voice": "Dry, slow.", "secret": "She sold the map twice." } ],
+  "npcs?": [ { "name": "Auntie Pell", "role": "Dock boss", "want": "Her share.", "voice": "Dry, slow.", "at?": ["dock"], "knows?": ["The bell chamber is reached through the nave."], "secret": "She sold the map twice." } ],   // at: the sites where they are met; knows: what they can tell when asked, one fact each; secret: what they hide until it is earned
   "ending": "How it can end, and what changes.",
   "reward": { "xp": 10, "other?": "A favour from the guild." }
 }`,
@@ -374,6 +374,13 @@ export function adviseAdventure(mod, a) {
   // A quest with no place it is finished at: the Director cannot tell when the story has finished it
   // (Gull Rock: quests left open; the quest nudge and the bench both need doneAt).
   for (const q of a.quests || []) if (q && q.id && !(Array.isArray(q.doneAt) && q.doneAt.length)) out.push(`${tag} quest "${q.id}" has no "doneAt": name the site(s) where the story finishes it, so the Director knows when to mark it done.`);
+  // The people: where they are met must be a real site, and what they know is a list of short facts.
+  for (const n of a.npcs || []) {
+    if (!n || !n.name) continue;
+    if (n.at != null && !Array.isArray(n.at)) out.push(`${tag} npc "${n.name}": "at" is a list of site ids, such as ["${(a.sites[0] || {}).id || 'dock'}"].`);
+    for (const id of Array.isArray(n.at) ? n.at : []) if (!a.sites.some((s) => s && s.id === id)) out.push(`${tag} npc "${n.name}" is at "${id}", which is not a site in this adventure.`);
+    if (n.knows != null && !(Array.isArray(n.knows) && n.knows.every((k) => typeof k === 'string' && k.trim()))) out.push(`${tag} npc "${n.name}": "knows" is a list of short facts they can tell, one sentence each.`);
+  }
   for (const s of a.sites) {
     if (!s || !s.id) continue;
     const here = (s.creatures || []).filter((c) => c && c.id);

@@ -106,6 +106,8 @@ WHAT MAKES AN ADVENTURE PLAY WELL WITH THE AI DIRECTOR (learned from test games;
 - Every quest says where it ends: "doneAt" lists the site or sites where the story finishes it. Without it the Director cannot tell when to mark the quest done, and it stays open.
 - A fight needs something to fight. If the source says "roll initiative" for a disaster (an avalanche, a flood, a collapse), write it as a hazard (a roll and a cost) or a rule that says what happens, not a fight. Only creatures placed at a site, or added by a rule, can fight.
 - Every hazard's "fail" has a cost the Engine can pay: a number ("Lose 3 Health") or a condition ("Gain shaken"). Never only words like "the crush".
+- People the party can talk to are npcs. For each, give "at" (the sites where they are met), "knows" (what they can tell when asked: one fact per line, only what the source says they know) and "secret" (the one thing they hide until it is earned). Keep a fact in one place: if someone can tell it, put it in their "knows", not only in the site's notes.
+- What can be found at a site goes in its "clues", one finding per line, saying where it points when the source says so.
 - Anyone the party is to rescue, protect or escort is an npc (in "npcs" and the site's notes), not a creature: creatures are what the party may fight, and the Director will fight them.
 - Every creature a site's text names is placed somewhere (hidden if it lurks), or it is only scenery: the Director brings in what it reads.
 - Every site can be reached from the start by its exits, and exits go both ways unless the way back is truly closed.
@@ -273,7 +275,7 @@ THE TEMPLATES (one per file)
   "rules?": [ { "id": "flood", "when": "full tide", "do": "say", "say": "The city floods." } ],   // rules that hold everywhere in the adventure
   "quests": [ { "id": "bell", "text": "Raise the glass bell.", "doneAt?": ["dock"] } ],
   "clocks?": [ { "id": "tide", "name": "The Tide", "size": 6, "ticks": "Every time the divers rest or fail loudly.", "fills": "The city floods." } ],
-  "npcs?": [ { "name": "Auntie Pell", "role": "Dock boss", "want": "Her share.", "voice": "Dry, slow.", "secret": "She sold the map twice." } ],
+  "npcs?": [ { "name": "Auntie Pell", "role": "Dock boss", "want": "Her share.", "voice": "Dry, slow.", "at?": ["dock"], "knows?": ["The bell chamber is reached through the nave."], "secret": "She sold the map twice." } ],   // at: the sites where they are met; knows: what they can tell when asked, one fact each; secret: what they hide until it is earned
   "ending": "How it can end, and what changes.",
   "reward": { "xp": 10, "other?": "A favour from the guild." }
 }
