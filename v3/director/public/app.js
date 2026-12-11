@@ -1957,7 +1957,7 @@ function memoryHtml() {
     <div class="row"><input type="text" class="grow" data-k="m.q" data-bind="mem.q" value="${esc(M.q)}" placeholder="Search the whole game: what did the clerk say about Neth?"><button class="btn" data-act="m.search">Search</button></div>
     ${found}
     <div class="scroll" data-scroll="cast" style="display:flex;flex-direction:column;gap:8px">
-      ${cards.length ? cards.map((c) => `<div class="cre"><div class="row"><b>${esc(c.name)}</b><span class="chip">${esc(c.kind)}</span><span class="chip${(ORIGIN[c.origin] || ['', ''])[1]}">${esc((ORIGIN[c.origin] || [c.origin])[0])}</span><span class="small faint">${esc(siteName(c.siteId))}</span><span class="grow"></span><button class="btn sm" data-act="m.forget" data-id="${esc(c.id)}" title="Forget this card">x</button></div>
+      ${cards.length ? cards.map((c) => `<div class="cre"><div class="row"><b>${esc(c.name)}</b><span class="chip">${c.kind === 'thread' ? (c.open === false ? 'thread, settled' : 'thread, open') : esc(c.kind)}</span>${c.kind === 'thread' ? `<button class="btn sm" data-act="${c.open === false ? 'm.reopen' : 'm.settle'}" data-id="${esc(c.id)}" data-name="${esc(c.name)}" title="${c.open === false ? 'Open this thread again: the Director is shown it as unfinished business' : 'Settle this thread: it stops being unfinished business'}">${c.open === false ? 'Reopen' : 'Settle'}</button>` : ''}<span class="chip${(ORIGIN[c.origin] || ['', ''])[1]}">${esc((ORIGIN[c.origin] || [c.origin])[0])}</span><span class="small faint">${esc(siteName(c.siteId))}</span><span class="grow"></span><button class="btn sm" data-act="m.forget" data-id="${esc(c.id)}" title="Forget this card">x</button></div>
         ${c.facts.map((f, i) => `<div class="small row"><span class="grow">${esc(f.text)}${f.seen ? '' : ' <span class="chip warn">players not told</span>'}</span><button class="btn sm" data-act="m.forget" data-id="${esc(c.id)}" data-fact="${i}" title="Forget this fact">x</button></div>`).join('')}</div>`).join('')
         : '<p class="small dim">Nobody yet. The Director writes people down as it names them, and each chapter adds who the table met.</p>'}
     </div>
@@ -2294,6 +2294,8 @@ const ACT = {
   'm.chdrop': (d) => sendDirector({ op: 'chapter.drop', id: d.id }),
   'm.search': () => sendDirector({ op: 'recall', query: ui.mem.q }),
   'm.improv': (d) => send({ type: 'improv.set', improv: d.id }),
+  'm.settle': (d) => { const how = prompt(`How did "${d.name}" end?`, ''); return how == null ? null : send({ type: 'cast.settle', id: d.id, outcome: how }); },
+  'm.reopen': (d) => send({ type: 'cast.settle', id: d.id, reopen: true }),
   'm.forget': (d) => send({ type: 'cast.forget', id: d.id, fact: d.fact != null && d.fact !== '' ? Number(d.fact) : undefined }),
   'm.add': () => { const M = ui.mem; if (!M.name.trim()) return null; const r = send({ type: 'cast.remember', name: M.name, kind: M.kind, fact: M.fact }); ui.mem = { ...M, name: '', fact: '' }; return r; },
   'h.new': () => { ui.newGame = { open: true, vectorId: state.scenarioId, keep: true, carry: true }; },

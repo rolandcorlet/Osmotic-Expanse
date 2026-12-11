@@ -132,6 +132,17 @@ and stamps it — and where the post's offer takes a share, the Engine takes it.
 reason. It stays in the scene, takes no turns, cannot strike, and no longer holds the Pulse War
 open. A player who strikes it brings it back. Players see it as "standing down".
 
+**Consequences, and asking when it is not clear (11 Dec 2026, from the D&D Director).** A debt, a
+grudge, a claim or a creature that got away is kept as a **thread**. It stays in front of the Director
+as unfinished business, wherever the Cohort goes, until it is settled: the Director says how it ended,
+or you press **Settle** on a thread in the Memory tab (**Reopen** brings it back). Oaths are not
+threads: they keep their own price. When a player's words leave out what decides the outcome ("I
+attack" with two kinds of creature in the scene, "let's go" with two ways on, a bare "ok" to an open
+question), the Director asks that player one short question with the choices the scene really has,
+and does nothing until they answer (`engine/unclear.js`). When a player says they harvest, swear,
+rest, chase, close the distance or tend someone who is down, the Director is shown that core rule as
+the book has it.
+
 **The table's memory.** Everything said and done in a game is kept on the host computer, in
 `saves/games/<game>/`: a transcript of every line, and a chronicle with a paragraph for each
 site the Cohort leaves and each night you end. The Director is never sent all of it. Each turn

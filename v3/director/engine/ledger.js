@@ -2944,6 +2944,24 @@ const HANDLERS = {
       if (!any && !skipped) throw new RuleError('Give a name to remember.');
     },
   },
+  // A thread comes to its end (from the D&D Director, 11 Dec 2026): the promise was kept or broken, the debt
+  // paid, the grudge answered. A thread stays open, and in front of the Director as unfinished business, until
+  // this is called; the host can open one again. Oaths are not threads: they have their own price (oath.settle).
+  'cast.settle': {
+    host: true,
+    run(s, a) {
+      const c = (s.cast || {})[a.id] || (s.cast || {})[castKey(a.name || '')];
+      if (!c) throw new RuleError(`That is not in the table's memory. The open threads: ${Object.values(s.cast || {}).filter((x) => x.kind === 'thread' && x.open !== false).map((x) => x.name).join('; ') || 'none'}.`);
+      if (c.kind !== 'thread') throw new RuleError(`Nothing to settle: ${c.name} is a ${c.kind}, not a thread. Add a fact with remember instead.`);
+      if (a.reopen) { if (c.open !== false) throw new RuleError(`Nothing to do: ${c.name} is already open.`); c.open = true; delete c.outcome; c.lastSeq = s.seq; return; }
+      if (c.open === false) throw new RuleError(`Nothing to do: ${c.name} was already settled (${c.outcome || 'done'}).`);
+      c.open = false;
+      c.outcome = String(a.outcome || '').trim().slice(0, 240) || 'settled';
+      c.lastSeq = s.seq;
+      c.facts.push({ text: `Settled: ${c.outcome}`, seen: a.seen !== false, seq: s.seq, siteId: s.scene.siteId });
+      if (c.facts.length > MAX_FACTS) c.facts = c.facts.slice(-MAX_FACTS);
+    },
+  },
   'cast.forget': {
     host: true,
     run(s, a) {
