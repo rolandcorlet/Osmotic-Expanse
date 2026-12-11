@@ -102,7 +102,7 @@ const ui = {
   dir: { key: '', note: '', edit: '', editId: null, url: '', urlFor: null, narrate: '' },
   seeds: { idea: '', text: '', edit: null },
   saves: { slots: null, cloud: null, cloudSlots: null, name: '', url: '', key: '', busy: false },
-  mem: { q: '' },
+  mem: { q: '', name: '', kind: 'person', fact: '' },
   books: { text: '', name: '', kind: 'auto', how: 'both', file: '', list: null, job: null, sel: null, saveName: '', busy: false, pictures: [], pdf: null },
   seenReq: {}, lastRollId: null, freshId: null, keyTry: '',
   readAloud: store.get('dnd.read') == null ? role === 'table' : store.get('dnd.read') === 'on',
@@ -351,7 +351,7 @@ function mainHtml() {
   if (t === 'colours') return coloursHtml();
   if (t === 'rules') return compendiumHtml();
   if (t === 'dice') return diceTabHtml();
-  if (t === 'story') return `<div class="stack">${storyCard({ n: 400, title: 'The whole story' })}</div>`;
+  if (t === 'story') return `<div class="stack">${storyCard({ n: 400, title: 'The whole story' })}${knownHtml()}</div>`;
   if (t === 'backup') return backupHtml();
   if (t === 'map' && !(role === 'player' && (!state.players[pid] || !myPc()))) return mapTabHtml();
   if (role === 'player') {
@@ -1327,14 +1327,23 @@ function savesHtml() {
       <p class="small dim">Saves stay on this computer. The same name saves over the old one. An autosave of each game is kept every five minutes while you play. Loading a game replaces the one on the table; Undo brings it back.</p>
       <div class="scroll" data-scroll="slots">${S.slots === null ? '<div class="dim">Reading the saves…</div>' : slotsList || '<div class="empty">No saved games yet.</div>'}</div>
     </section>
-    <section class="card fill"><h3>Backup copy in Supabase<span class="right">${status}</span></h3>
+    ${C.web ? `<section class="card fill"><h3>Backup copy<span class="right">${status}</span></h3>
+      <p class="small dim">Every save, and the autosave every five minutes, is copied off this computer by itself, so a game survives this browser being cleared or the computer being lost. Only your backup code opens your copies. Your books and your AI keys are never copied.</p>
+      <label class="fld"><span class="fl">Your backup code (keep it somewhere safe: it is the only way back to these copies)</span><input type="text" readonly value="${esc(C.code || '')}" onclick="this.select()"></label>
+      <div class="row"><button class="btn" data-act="sv.pushAll" ${S.busy ? 'disabled' : ''}>Copy all saves now</button><button class="btn" data-act="sv.cloud" ${S.busy ? 'disabled' : ''}>Show the backups</button></div>
+      <label class="fld"><span class="fl">On a new computer or browser: paste the code from the old one to get those games back</span><input type="text" data-k="sv.key" data-bind="saves.key" value="${esc(S.key)}" placeholder="ABCDE-FGHJK-…" autocomplete="off"></label>
+      <div class="row"><button class="btn" data-act="sv.cfg" ${S.busy || !S.key ? 'disabled' : ''}>Use this code</button></div>
+      ${C.error ? `<div class="note warn small">${esc(C.error)}</div>` : ''}
+      ${S.cloudSlots ? `<div class="fl dim small">BACKED UP</div><div class="scroll" data-scroll="cloud">${cloudRows || '<div class="empty">No copies yet.</div>'}</div>` : ''}
+    </section>` : `<section class="card fill"><h3>Backup copy in Supabase<span class="right">${status}</span></h3>
       <p class="small dim">Every save, and the autosave, is copied to your Supabase project, so a game survives this computer. The copies go to one table only the secret key can open. Supabase's free plan pauses a project after 7 days without use and keeps no backups of its own: open the dashboard now and then.</p>
       <label class="fld"><span class="fl">Project address</span><input type="text" data-k="sv.url" data-bind="saves.url" value="${esc(S.url || MY_SUPABASE)}" placeholder="https://your-project.supabase.co"></label>
       <label class="fld"><span class="fl">Secret key ${C.keySet ? '(saved on this computer; paste a new one to change it)' : ''}</span><input type="password" data-k="sv.key" data-bind="saves.key" value="${esc(S.key)}" placeholder="${C.keySet ? '••••••••' : 'sb_secret_… from Project Settings, API Keys'}" autocomplete="off"></label>
       <div class="row"><button class="btn primary" data-act="sv.cfg" ${S.busy ? 'disabled' : ''}>Save and test</button><button class="btn" data-act="sv.pushAll" ${!C.configured || S.busy ? 'disabled' : ''}>Copy all saves now</button><button class="btn" data-act="sv.cloud" ${!C.configured || S.busy ? 'disabled' : ''}>Show the backups</button></div>
       ${C.error ? `<div class="note warn small">${esc(C.error)}</div>` : ''}
       ${S.cloudSlots ? `<div class="fl dim small">IN SUPABASE</div><div class="scroll" data-scroll="cloud">${cloudRows || '<div class="empty">No copies yet.</div>'}</div>` : ''}
-    </section></div>`;
+
+    </section>`}</div>`;
 }
 
 
@@ -1394,7 +1403,8 @@ function hostSceneCard() {
   return `<section class="card"><h3>${esc(s.name)}<span class="right small dim">Day ${state.time.day}, ${String(Math.floor(state.time.hour)).padStart(2, '0')}:00</span></h3>
     ${s.read ? `<details class="feature" ${state.story.some((e) => e.kind === 'narration' && e.site === s.id) ? '' : 'open'}><summary>Read aloud</summary><p class="tale" style="color:var(--ink)">${esc(s.read)}</p><button class="btn sm" data-act="h.readout">Narrate this</button></details>` : ''}
     ${s.notes ? `<details class="feature" open><summary>DM notes</summary><p>${esc(s.notes)}</p></details>` : ''}
-    ${(s.npcs || []).length ? `<details class="feature"><summary>People (${s.npcs.length})</summary>${s.npcs.map((n) => `<p><b>${esc(n.name)}</b>, ${esc(n.who)}. <i>${esc(n.voice)}.</i> Wants: ${esc(n.wants)}</p>`).join('')}</details>` : ''}
+    ${(s.npcs || []).length ? `<details class="feature"><summary>People (${s.npcs.length})</summary>${s.npcs.map((n) => `<p><b>${esc(n.name)}</b>${n.who ? `, ${esc(n.who)}` : ''}.${n.voice ? ` <i>${esc(n.voice)}.</i>` : ''}${n.wants ? ` Wants: ${esc(n.wants)}` : ''}${(Array.isArray(n.knows) ? n.knows : n.knows ? [n.knows] : []).length ? `<br><span class="small">Knows: ${(Array.isArray(n.knows) ? n.knows : [n.knows]).map(esc).join(' · ')}</span>` : ''}${n.secret ? `<br><span class="small dim">Hides: ${esc(n.secret)}</span>` : ''}</p>`).join('')}</details>` : ''}
+    ${(s.clues || []).length ? `<details class="feature"><summary>Clues (${s.clues.length})</summary>${s.clues.map((c) => `<p>${esc(typeof c === 'string' ? c : c.text)}${c.leads ? ` <span class="dim">→ ${esc((((adv && adv.sites) || []).find((x) => x.id === c.leads) || {}).name || c.leads)}</span>` : ''}</p>`).join('')}</details>` : ''}
     ${(s.checks || []).length ? `<details class="feature"><summary>Checks (${s.checks.length})</summary>${s.checks.map((c, n) => `<p><b>${esc(skillName(c.skill))} DC ${c.dc}:</b> ${esc(c.find)} <button class="btn sm" data-act="h.askcheck" data-n="${n}">Ask</button></p>`).join('')}</details>` : ''}
     ${s.treasure ? `<details class="feature"><summary>Treasure</summary><p>${esc(s.treasure)}</p></details>` : ''}
     <div class="fl dim small">Exits</div><div class="chips">${(s.exits || []).map((e) => `<button class="chip on" data-act="move" data-id="${e.to}" title="${esc(e.label)}">→ ${esc(((adv.sites || []).find((x) => x.id === e.to) || {}).name || e.to)}</button>`).join('') || '<span class="small faint">none</span>'}</div>
@@ -1757,7 +1767,7 @@ function booksPicturesHtml(R) {
   if (!P.length) return '';
   const uses = R.uses || [['keep', 'Keep'], ['skip', 'Leave out']];
   const kept = P.filter((p) => p.use !== 'skip').length;
-  const src = (p) => `/api/books/picture?n=${p.n}&j=${encodeURIComponent(R.job || '')}&${auth()}`; // j: this conversion's, so no picture from the last is shown from the cache
+  const src = (p) => (window.DND_BOOK_PICTURE && window.DND_BOOK_PICTURE(p.n)) || `/api/books/picture?n=${p.n}&j=${encodeURIComponent(R.job || '')}&${auth()}`; // j: this conversion's, so no picture from the last is shown from the cache
   const card = (p) => `<div class="bk-pic${p.use === 'skip' ? ' off' : ''}">
       <a href="${src(p)}" target="_blank" rel="noopener" title="Open it full size"><img src="${src(p)}" alt="" loading="lazy"></a>
       <div class="bk-pic-f">
@@ -1775,7 +1785,8 @@ function booksListHtml(L) {
     if (ui.books.confirm === k) return `<span class="small">Remove "${esc(name)}"?</span><button class="btn sm danger" data-act="bk.remove" data-id="${esc(id)}" data-what="${what}">Remove</button><button class="btn sm" data-act="bk.unconfirm">Keep</button>`;
     return `<button class="btn sm" data-act="bk.open" data-id="${esc(id)}" data-what="${what}" title="Put the words it was converted from back in the box, to convert them again and save over it">Open again</button><button class="btn sm danger" data-act="bk.confirm" data-k="${esc(k)}" ${playing ? 'disabled title="It is the adventure being played"' : 'title="Out of the rules and this list at once; its files are set aside, not deleted"'}>Remove</button>`;
   };
-  return `<h3>Your books<span class="right"><button class="btn sm" data-act="bk.refresh">Refresh</button></span></h3>
+  return `${window.DND_WEB ? `<div class="note" style="margin-bottom:10px"><b>Your own core rule books</b><div class="small dim">If you own the Player's Handbook, Monster Manual and Dungeon Master's Guide as plain text files (the same ones the desktop Director's "Import my books" reads), add them here. They are read on this computer and kept in this browser; they are never uploaded to the website. Their spells, monsters, subraces, subclasses and backgrounds reach your players' screens only while they sit at your table.</div>
+      <div class="row"><label class="btn">Add my book text files<input type="file" accept=".txt,text/plain" multiple data-libfiles="1" hidden></label>${(ui.books.list && ui.books.list.books || []).some((b) => b.id === 'library') ? '<button class="btn" data-act="bk.libdrop">Remove my books</button>' : ''}<span class="small faint">${esc(ui.books.lib || '')}</span></div></div>` : ''}<h3>Your books<span class="right"><button class="btn sm" data-act="bk.refresh">Refresh</button></span></h3>
     <p class="small dim">Everything the Engine reads its rules from. Each book is kept as you gave it, with an engine version beside it.</p>
     <div class="scroll grow bk-list" data-scroll="bk-books">${(L.books || []).map((b) => `<div class="bk-row"><div class="grow"><b>${esc(b.name)}</b> <span class="faint small">${esc(b.kind || '')}</span><div class="small dim">${num(b.counts || {})}${b.gaps ? ` · <span style="color:var(--warn-c)">${b.gaps} not read</span>` : ''}${b.savedAt ? ` · ${esc(new Date(b.savedAt).toLocaleDateString())}` : ''}</div></div>${b.fixed ? '<span class="chip">built in</span>' : `<span class="row nw bk-mine">${mine('book', b.id, b.name, false)}</span>`}</div>`).join('') || '<div class="empty">Loading…</div>'}
       <div class="fl bk-sub">Adventures</div>
@@ -1791,7 +1802,35 @@ function memoryHtml() {
       <div class="small dim">A paragraph is written each time the party leaves a place and when you end the session. The AI Director reads the latest three every turn.</div>
       <div class="scroll" data-scroll="chron" style="display:flex;flex-direction:column;gap:10px">${chapters.map((c) => `<div class="note"><div class="row small"><b>${esc(c.site)}</b><span class="dim">${c.why === 'night' ? 'end of a session' : 'left'}${c.t ? ` · ${esc(new Date(c.t).toLocaleDateString())}` : ''}</span><span class="grow"></span><button class="btn sm" data-act="m.chdrop" data-id="${esc(c.id)}">x</button></div><div>${esc(c.text)}</div></div>`).join('') || '<p class="small dim">Nothing yet.</p>'}</div></section>
     <section class="card fill"><h3>Search the game</h3><div class="row nw"><input type="text" class="grow" data-k="m.q" data-bind="mem.q" value="${esc(ui.mem.q)}" placeholder="What did Marta say about Nell?"><button class="btn" data-act="m.search">Search</button></div>
-      ${Rr ? `<div class="receipt scroll">${Rr.hits.length ? Rr.hits.map((h) => `<div class="ln"><b>${esc(h.who || '')}</b><span>${esc(h.text)}</span></div>`).join('') : '<div class="ln"><span>Nothing matches.</span></div>'}</div>` : ''}</section></div>`;
+      ${Rr ? `<div class="receipt scroll">${Rr.hits.length ? Rr.hits.map((h) => `<div class="ln"><b>${esc(h.who || '')}</b><span>${esc(h.text)}</span></div>`).join('') : '<div class="ln"><span>Nothing matches.</span></div>'}</div>` : ''}</section></div>
+    ${castHtml()}`;
+}
+// What the party knows (players and the table screen): the people they have met and what hangs over them.
+function knownHtml() {
+  const cards = Object.values(state.cast || {}).sort((x, y) => y.lastSeq - x.lastSeq);
+  if (!cards.length) return '';
+  const one = (c) => `<div class="note"><div class="row small"><b>${esc(c.name)}</b><span class="dim">${esc(c.kind)}${c.kind === 'thread' ? (c.open !== false ? ' · unfinished' : ' · settled') : ''}</span></div>${c.facts.map((f) => `<div class="small">${esc(f.text)}</div>`).join('')}</div>`;
+  const open = cards.filter((c) => c.kind === 'thread' && c.open !== false);
+  const rest = cards.filter((c) => !open.includes(c));
+  return `<section class="card"><h3>What the party knows</h3>${open.length ? `<div class="fl dim small">Unfinished business</div><div style="display:flex;flex-direction:column;gap:8px">${open.map(one).join('')}</div>` : ''}
+    ${rest.length ? `<div class="fl dim small">People, factions and places</div><div style="display:flex;flex-direction:column;gap:8px">${rest.map(one).join('')}</div>` : ''}</section>`;
+}
+// The table's memory: unfinished business (threads the party's words and deeds opened) and who they have met.
+function castHtml() {
+  const cards = Object.values(state.cast || {}).sort((x, y) => y.lastSeq - x.lastSeq);
+  const place = (id) => (((adv && adv.sites) || []).find((x) => x.id === id) || {}).name || id || '';
+  const card = (c) => `<div class="note"><div class="row small"><b>${esc(c.name)}</b><span class="dim">${esc(c.kind)}${c.kind === 'thread' ? (c.open !== false ? ' · open' : ' · settled') : ''} · ${esc(place(c.siteId))}${c.origin === 'improvised' ? ' · made up by the Director' : ''}</span><span class="grow"></span>
+      ${c.kind === 'thread' ? (c.open !== false ? `<button class="btn sm" data-act="m.settle" data-id="${esc(c.id)}">Settle</button>` : `<button class="btn sm" data-act="m.reopen" data-id="${esc(c.id)}">Reopen</button>`) : ''}<button class="btn sm" data-act="m.forget" data-id="${esc(c.id)}">x</button></div>
+      ${c.facts.map((f, i) => `<div class="row small nw"><span class="grow">${esc(f.text)}${f.seen ? '' : ' <span class="dim">(players not told)</span>'}</span><button class="btn sm" data-act="m.forgetfact" data-id="${esc(c.id)}" data-n="${i}">x</button></div>`).join('') || '<div class="small dim">No facts yet.</div>'}</div>`;
+  const open = cards.filter((c) => c.kind === 'thread' && c.open !== false);
+  const rest = cards.filter((c) => !(c.kind === 'thread' && c.open !== false));
+  return `<div class="lay-two" style="margin-top:12px"><section class="card fill"><h3>Unfinished business<span class="right"><span class="chip">${open.length} open</span></span></h3>
+      <div class="small dim">Promises, debts, grudges and threats the party has set in motion. The AI Director sees these every turn and brings them back when the story gives room.</div>
+      <div class="scroll" data-scroll="threads" style="display:flex;flex-direction:column;gap:10px">${open.map(card).join('') || '<div class="empty">Nothing is hanging over the party yet.</div>'}</div></section>
+    <section class="card fill"><h3>People, factions and places<span class="right"><span class="chip">${rest.length}</span></span></h3>
+      <div class="row nw"><input type="text" class="grow" data-k="m.name" data-bind="mem.name" value="${esc(ui.mem.name)}" placeholder="Name (Marta the innkeeper)"><select data-k="m.kind" data-bind="mem.kind">${['person', 'faction', 'place', 'thread'].map((k) => `<option value="${k}" ${ui.mem.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div class="row nw"><input type="text" class="grow" data-k="m.fact" data-bind="mem.fact" value="${esc(ui.mem.fact)}" placeholder="One fact to remember (Bryn promised to bring her son home)"><button class="btn" data-act="m.add">Remember</button></div>
+      <div class="scroll" data-scroll="cast" style="display:flex;flex-direction:column;gap:10px">${rest.map(card).join('') || '<div class="empty">Nobody on record yet. The Director writes people down as the party meets them.</div>'}</div></section></div>`;
 }
 
 // ------------------------------------------------------------------ actions
@@ -2040,7 +2079,13 @@ const ACT = {
   'sd.edit': (d) => { const x = (state.seeds || []).find((y) => y.id === d.id); if (x) { ui.seeds.text = x.text; ui.seeds.edit = x.id; } },
   'sd.del': (d) => (confirm('Delete this seed?') ? send({ type: 'seed.remove', id: d.id }) : null),
   'm.night': () => sendDirector({ op: 'chapter' }),
+  'bk.libdrop': async () => { const out = await booksApi('/library', { drop: true }); ui.books.lib = out.ok ? out.saved : (out.error || ''); booksLoad(); },
   'm.chdrop': (d) => sendDirector({ op: 'chapter.drop', id: d.id }),
+  'm.add': async () => { if (!ui.mem.name.trim()) { toast('Give a name to remember.'); return; } if (await send({ type: 'cast.remember', name: ui.mem.name, kind: ui.mem.kind, fact: ui.mem.fact })) { ui.mem.name = ''; ui.mem.fact = ''; render(); } },
+  'm.forget': (d) => send({ type: 'cast.forget', id: d.id }),
+  'm.forgetfact': (d) => send({ type: 'cast.forget', id: d.id, fact: Number(d.n) }),
+  'm.settle': (d) => send({ type: 'cast.settle', id: d.id, outcome: 'settled by the DM' }),
+  'm.reopen': (d) => send({ type: 'cast.settle', id: d.id, reopen: true }),
   'm.search': () => sendDirector({ op: 'recall', query: ui.mem.q }),
   // ---- the AI Director
   'd.mode': (d) => sendDirector({ op: 'config', mode: d.id }),
@@ -2124,6 +2169,16 @@ function onField(e) {
       if (body.kind != null) p.kind = body.kind;
       render();
     });
+    return;
+  }
+  if (t.dataset.libfiles) {
+    const list = [...(t.files || [])].slice(0, 12);
+    if (!list.length) return;
+    ui.books.lib = 'Reading…'; render();
+    Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() })))
+      .then((files) => booksApi('/library', { files }))
+      .then((out) => { ui.books.lib = out.ok ? out.saved : (out.error || 'Those could not be read.'); return booksLoad(); })
+      .catch((e) => { ui.books.lib = `Those could not be read: ${e.message}`; render(); });
     return;
   }
   if (t.dataset.booksfile) {

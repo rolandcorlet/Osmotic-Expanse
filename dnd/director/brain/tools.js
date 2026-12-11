@@ -6,6 +6,7 @@
 import { attempt } from '../engine/ledger.js';
 import * as R from '../engine/rules.js';
 import * as NAMES from '../engine/names.js';
+import { findRules } from '../engine/rulecards.js';
 
 const COND_LIST = ['blinded', 'charmed', 'deafened', 'exhaustion', 'frightened', 'grappled', 'incapacitated', 'invisible', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious'];
 const S = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -641,9 +642,29 @@ export const TOOLS = [
   },
   {
     name: 'look_up_rules',
-    description: 'Look up the rules: a spell, a monster, a condition, a magic item, or a rules topic (grappling, cover, resting, falling, surprise...). Searches the SRD and, when installed, the DM\'s own books.',
+    description: 'Look up the rules: a spell, a monster, a condition, a magic item, or a rules topic (grappling, cover, resting, falling, surprise...). Searches the SRD and, when installed, the DM\'s own books, and answers with the one rule asked for, word for word. Use it before you rule on anything you are not sure of: never make a rule up when the book has one.',
     parameters: obj({ query: S('What to look up.') }, ['query']),
     run(a, T) { return lookUp(T.srd, a.query); },
+  },
+  {
+    name: 'remember',
+    description: 'Write a person, faction, place or thread into the table\'s memory so the world stays consistent and what the party does has consequences later. Call it when you give someone a name, when a player names something, and whenever something is settled at the table that should matter later: a promise made, a debt owed, a grudge earned, a kindness done, a lie told, someone robbed, spared, shamed or saved, what a person wants or fears. One short fact in plain words. Calling it again with the same name adds a fact to the same card. A "thread" is unfinished business: it stays open, and in front of you every turn, until you call settle_thread. Set seen false only for a fact the players have not been told. Never use it for a number (hit points, a DC, gold): the Engine keeps those.',
+    parameters: obj({ name: S('The name the table uses, for example "Marta the innkeeper", "the Iron Brand", or for a thread a short title such as "Bryn\'s promise to Marta".'), kind: S('What it is: a person, a faction, a place, or a thread (a promise, a debt, a grudge, a threat, a clue not yet followed: something unresolved).', { enum: ['person', 'faction', 'place', 'thread'] }), fact: S('One short fact worth remembering, with who did it.'), seen: B('False only when the players have not been told this.') }, ['name', 'kind', 'fact']),
+    run(a, T) {
+      const out = T.do({ type: 'cast.remember', name: a.name, kind: a.kind, fact: a.fact, seen: !(a.seen === false || a.seen === 'false') });
+      if (out) return { refused: out };
+      const k = Object.values(T.state.cast || {}).find((c) => lower(c.name) === lower(a.name));
+      return { remembered: true, card: k ? { name: k.name, kind: k.kind, facts: k.facts.length, ...(k.kind === 'thread' ? { open: k.open !== false } : {}) } : null };
+    },
+  },
+  {
+    name: 'settle_thread',
+    description: 'Close a thread shown under UNFINISHED BUSINESS when it has truly come to its end in play: the promise was kept or broken, the debt paid, the grudge answered, the clue followed. Say how it ended in one short line; that stays on record. Do not settle a thread just because the party left: it waits for them.',
+    parameters: obj({ name: S('The thread\'s name as UNFINISHED BUSINESS shows it.'), outcome: S('One short line on how it ended, and who ended it.') }, ['name', 'outcome']),
+    run(a, T) {
+      const out = T.do({ type: 'cast.settle', name: a.name, outcome: a.outcome });
+      return out ? { refused: out } : { settled: true };
+    },
   },
   {
     name: 'recall',
@@ -675,22 +696,16 @@ export function lookUp(srd, query) {
   if (c) return { condition: c.name, text: c.desc };
   const it = exact(srd.magicItems);
   if (it) return { item: it.name, rarity: it.rarity, text: it.desc.slice(0, 1200) };
-  // A rules topic: the section whose text mentions the words most.
-  const words = q.split(/\s+/).filter((w) => w.length > 2);
-  const ranked = [];
-  for (const r of [...srd.rules, ...(srd.libRules || [])]) {
-    const low = lowText(r);
-    const hits = words.map((w) => low.split(w).length - 1);
-    // Every word should appear; a section's own name counts most.
-    const score = hits.reduce((n, h) => n + Math.min(h, 12), 0) * (hits.every((h) => h) ? 2 : 1) + (lower(r.name).includes(q) ? 60 : 0) + words.filter((w) => lower(r.name).includes(w)).length * 8;
-    if (score) ranked.push({ score, r });
-  }
-  ranked.sort((x, y) => y.score - x.score);
-  const best = ranked[0];
-  if (best) {
-    const low = lowText(best.r);
-    const at = Math.max(0, low.indexOf(words.find((w) => low.includes(w)) || q) - 200);
-    return { rules: best.r.name, source: best.r.book ? `${best.r.book} p.${best.r.page}` : 'SRD', text: best.r.text.slice(at, at + 1400).replace(/[#*]/g, ''), ...(ranked.length > 1 ? { also: ranked.slice(1, 4).map((x) => `${x.r.name}${x.r.book ? ` (${x.r.book} p.${x.r.page})` : ''}`) } : {}) };
+  // A rules topic: the rule card that answers it (engine/rulecards.js), whole, with where it sits in the book.
+  const found = findRules(srd, q, 4);
+  if (found.length && found[0].score >= 6) {
+    const c = found[0];
+    return {
+      rules: c.name, ...(c.path ? { part_of: c.path } : {}), source: c.book ? `${c.book}${c.page ? ` p.${c.page}` : ''}` : 'SRD',
+      text: c.text.slice(0, 2200),
+      ...(c.more && c.more.length ? { its_parts: c.more.slice(0, 10) } : {}),
+      ...(found.length > 1 ? { also: found.slice(1, 4).map((x) => `${x.name}${x.path ? ` (${x.path})` : ''}${x.book ? ` [${x.book}${x.page ? ` p.${x.page}` : ''}]` : ''}`) } : {}),
+    };
   }
   const near = [...srd.spells, ...srd.monsters, ...srd.magicItems].filter((x) => lower(x.name).includes(q)).slice(0, 8).map((x) => x.name);
   void ix;

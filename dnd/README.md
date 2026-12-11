@@ -46,6 +46,11 @@ as in the Osmotic Expanse Director (save ids start with `dnd-`, in the same `oxd
   saves (half damage), healing, concentration, rituals, and Magic Missile's darts.
 - **Rests**: short rests spend hit dice and restore short-rest abilities and warlock slots; long rests
   restore everything.
+- **Memory**: cards for the people, factions and places the party meets, and threads of unfinished
+  business (a promise, a debt, a grudge) that stay in front of the AI until they are settled.
+- **Rule cards**: the rules cut into one card per rule, so a look-up answers with the rule asked for,
+  and the rule for what a player just tried is put in front of the AI word for word.
+- **Asking**: when a player's words leave out which enemy, spell, way or thing, the AI asks before it rolls.
 
 ### The adventure
 
