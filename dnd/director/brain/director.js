@@ -10,6 +10,8 @@ import * as SEEDS from '../engine/seeds.js';
 import { ProviderError } from './net.js';
 import { dropForeign } from './foreign.js';
 import { lengthLine, wordLimit, tooLongAsk } from './length.js';
+import { rulesFor } from '../engine/rulecards.js';
+import { notClear } from '../engine/unclear.js';
 
 export const INSTRUCTIONS = readFileSync(new URL('./instructions.md', import.meta.url), 'utf8');
 const MAX_STEPS = 14;
@@ -72,11 +74,22 @@ export function briefing(state, adventure, srd, { reason = '', hostNote = '', ch
   if (narrHere === 0) out.push(`They have just arrived. Describe it once now (read-aloud, put in your own words if you like): ${site.read}`);
   else out.push(`You have already described this place (${narrHere} narration${narrHere > 1 ? 's' : ''} here). Do not describe it again: only what changes.`);
   out.push(`NOTES FOR THIS PLACE (for you only, never read out): ${site.notes || 'none'}`);
-  if ((site.npcs || []).length) out.push(`PEOPLE HERE:\n${site.npcs.map((n) => `- ${n.name}: ${n.who}. Voice: ${n.voice}. Wants: ${n.wants}.`).join('\n')}`);
+  if ((site.npcs || []).length) {
+    const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x).trim()).filter(Boolean);
+    out.push(`PEOPLE HERE (what each knows is theirs to tell when asked or won over; what each hides comes out only as it says):\n${site.npcs.map((n) => `- ${n.name}${n.who ? `: ${n.who}` : ''}.${n.voice ? ` Voice: ${n.voice}.` : ''}${n.wants ? ` Wants: ${n.wants}.` : ''}${list(n.knows).length ? `\n  Knows: ${list(n.knows).join(' | ')}` : ''}${n.secret ? `\n  Hides: ${n.secret}` : ''}`).join('\n')}`);
+  }
+  if ((site.clues || []).length) {
+    const where = (id) => { const x = (adventure.sites || []).find((y) => y.id === id); return x ? x.name : id; };
+    out.push(`CLUES HERE AND WHERE THEY LEAD (the party earns them by what they do; one missed can come out another way):\n${site.clues.map((c) => (typeof c === 'string' ? `- ${c}` : `- ${c.text}${c.leads ? ` -> ${where(c.leads)}` : ''}`)).join('\n')}`);
+  }
   if ((site.checks || []).length) out.push(`WHAT A SUCCESSFUL CHECK REVEALS HERE:\n${site.checks.map((c) => `- ${(R.index(srd).skill[c.skill] || {}).name || c.skill} DC ${c.dc}: ${c.find}`).join('\n')}`);
   if (site.treasure) out.push(`TREASURE HERE (give it when found): ${site.treasure}`);
   if ((site.objects || []).length) out.push(`THINGS HERE A CHARACTER CAN USE (call use_object when one is opened, pulled, read or searched; the place's rules may make something happen):\n${site.objects.map((o) => (typeof o === 'string' ? `- ${o}` : `- ${o.name}${o.note ? `: ${o.note}` : ''}`)).join('\n')}`);
-  out.push(`EXITS: ${(site.exits || []).map((e) => `${e.to} (${e.label})`).join('; ') || 'none'}`);
+  out.push(`EXITS: ${(site.exits || []).map((e) => {
+    const to = (adventure.sites || []).find((x) => x.id === e.to);
+    const been = (s.scene.visited || []).includes(e.to);
+    return `${e.to}${to && to.name ? ` = ${to.name}` : ''} (${e.label}${to && to.travelHours ? `; about ${to.travelHours} hour${to.travelHours === 1 ? '' : 's'}` : ''}${been ? '; they have been there' : ''})`;
+  }).join('; ') || 'none'}`);
   const rulesText = rulesBrief(s, adventure, lastSeq);
   if (rulesText) out.push(`\n${rulesText}`);
 
@@ -130,9 +143,39 @@ export function briefing(state, adventure, srd, { reason = '', hostNote = '', ch
   const seeds = (s.seeds || []).filter((x) => x.on && (!now || x.id !== now.id) && SEEDS.seedFree(x, s, site.id));
   if (seeds.length) out.push(`\nTHE DM'S OWN STORY SEEDS (call use_seed with the seed's id to bring one in when its moment comes or it fits; the Engine brings in "lost" and "camp" seeds by itself):\n${seeds.map((x) => `[${x.id}] ${SEEDS.whenWords(SEEDS.seedPlan(x.text))}:\n${x.text}`).join('\n---\n')}`);
   if (chapters.length) out.push(`\nTHE STORY SO FAR:\n${chapters.map((c) => `- ${c.site}: ${c.text}`).join('\n')}`);
+  // The table's memory (engine/ledger.js cast.remember): what the party set in motion, and who they have met.
+  {
+    const cards = Object.values(s.cast || {});
+    if (cards.length) {
+      const placeName = (id) => ((adventure.sites || []).find((x) => x.id === id) || {}).name || id;
+      const facts = (c, n) => c.facts.slice(-n).map((f) => `${f.text}${f.seen ? '' : ' [players not told]'}`).join('; ') || 'no facts yet';
+      const threads = cards.filter((c) => c.kind === 'thread' && c.open !== false).sort((a, b) => b.lastSeq - a.lastSeq);
+      if (threads.length) {
+        out.push(`\nUNFINISHED BUSINESS (${threads.length} open: what the party's own words and deeds set in motion. The world has not forgotten. When the scene gives one room, let it come due through the people and places here; call settle_thread when one truly ends):\n${threads.slice(0, 10).map((c) => `- ${c.name} (begun at ${placeName(c.siteId)}${c.siteId === site.id ? ', HERE' : ''}): ${facts(c, 3)}`).join('\n')}${threads.length > 10 ? `\n${threads.length - 10} more: use recall.` : ''}`);
+      }
+      const others = cards.filter((c) => !(c.kind === 'thread' && c.open !== false));
+      const here = others.filter((c) => c.siteId === site.id && c.kind !== 'thread').sort((a, b) => b.lastSeq - a.lastSeq).slice(0, 12);
+      const recent = others.filter((c) => !here.includes(c)).sort((a, b) => b.lastSeq - a.lastSeq).slice(0, 6);
+      if (here.length || recent.length) {
+        const line = (c) => `- ${c.name} (${c.kind}${c.kind === 'thread' ? `, settled: ${c.outcome || 'done'}` : `, first met at ${placeName(c.siteId)}`}${c.origin === 'improvised' ? '; you made this up: it is canon now' : ''}): ${facts(c, 3)}`;
+        out.push(`\nPEOPLE AND PLACES THE TABLE HAS MET (${others.length} on record. Keep every fact true: a person the party helped, cheated, spared or shamed remembers it and treats them accordingly):\n${here.map(line).join('\n')}${here.length && recent.length ? '\nFrom earlier:\n' : ''}${recent.map(line).join('\n')}${others.length > here.length + recent.length ? `\n${others.length - here.length - recent.length} more on record: use recall to look anyone up before you bring them back.` : ''}`);
+      }
+    }
+  }
 
   const recent = s.story.slice(-16);
   if (recent.length) out.push(`\nRECENTLY AT THE TABLE (newest last; lines after your last narration are new):\n${recent.map((e) => `${e.seq > lastSeq ? '* ' : '  '}${e.who ? `${e.who}: ` : ''}${e.text}`).join('\n')}`);
+  // What was said that cannot be acted on yet (engine/unclear.js): asked about, as a human DM would, not guessed.
+  {
+    const loose = notClear(s, site, adventure, srd, s.story.filter((e) => e.kind === 'say' && e.seq > lastSeq).slice(-4));
+    if (loose.length) out.push(`\nNOT CLEAR YET (ask before anything else: one short question to that player, then stop. No roll, no tool and no outcome on a guess):\n${loose.map((x) => `- ${x.who} said "${x.said}" but ${x.why}.${x.choices.length ? ` The choices here: ${x.choices.join('; ')}.` : ''}`).join('\n')}`);
+  }
+  // The book's own rule for what a player has just said they try (engine/rulecards.js), so it is run as written.
+  {
+    const tried = s.story.filter((e) => e.kind === 'say' && e.seq > lastSeq).slice(-4).map((e) => e.text);
+    const cards = tried.length ? rulesFor(srd, tried, 2) : [];
+    if (cards.length) out.push(`\nTHE RULE BOOK ON WHAT WAS JUST TRIED (word for word${cards.some((c) => c.book) ? '' : ', from the SRD'}. Run it this way: the same roll, the same result. Do not make up another rule; the tools still do the rolling):\n${cards.map((c) => `- ${c.name}${c.path ? ` (${c.path})` : ''}: ${c.text.replace(/\s+/g, ' ').slice(0, 900)}`).join('\n')}`);
+  }
   if (lengthLine(s)) out.push(`\n${lengthLine(s)}`);
   out.push('\nNow take your turn: use any tools you need, then narrate, ending on one question to one named character.');
   return out.join('\n');
