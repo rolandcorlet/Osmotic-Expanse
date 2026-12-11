@@ -269,6 +269,12 @@
       "role": "Nervous local lawman",
       "want": "Keep the investigators out of the island.",
       "voice": "Fast, clipped, always apologizing.",
+      "at": ["harbour-town"],
+      "knows": [
+        "The light was lit on the night the keeper's family vanished.",
+        "The causeway floods with the tide: nobody crosses once the water is over the steps.",
+        "The mayor's men come when he calls for them."
+      ],
       "secret": "He took the keeper's brass key from the cottage floor."
     },
     {
@@ -276,6 +282,12 @@
       "role": "Gull Rock innkeeper",
       "want": "To know whether the lighthouse is cursed or the town is.",
       "voice": "Low, wary, practical.",
+      "at": ["harbour-town"],
+      "knows": [
+        "She heard singing from the water on the night of the storm.",
+        "The inn is a safe place to rest.",
+        "The lighthouse has had no keeper since the storm, and still it burns."
+      ],
       "secret": "She saw Father Mott walking toward the causeway the night the family vanished."
     }
   ],

@@ -159,24 +159,91 @@ export function books(mod) {
   for (const a of mod.adventures) {
     add('Adventure', `${a.name}: secrets`, a.secrets, true);
     for (const s of a.sites || []) add('Adventure', `${a.name}: ${s.name}`, `${s.notes || ''}${(s.clues || []).length ? `\nClues: ${s.clues.join(' / ')}` : ''}`, true);
-    for (const n of a.npcs || []) add('Adventure', `${a.name}: ${n.name}`, `${n.role || ''}. Wants ${n.want || '?'}. Voice: ${n.voice || ''}. Secret: ${n.secret || 'none'}.`, true);
+    for (const n of a.npcs || []) add('Adventure', `${a.name}: ${n.name}`, `${n.role || ''}. Wants ${n.want || '?'}. Voice: ${n.voice || ''}.${(n.knows || []).length ? ` Knows: ${n.knows.join(' / ')}.` : ''} Secret: ${n.secret || 'none'}.`, true);
   }
   return out;
 }
 
-// A quick word search over the books: the best few sections for a question.
+// A word search over the books: the best few sections for a question. Words are matched in any of their forms
+// ("guarding" finds Guard), small words are left out, a word that is rare in the books counts for more than one
+// that is everywhere, and a section named in the question comes first (from the D&D Director's rule cards,
+// 11 Dec 2026: "bleeding" used to answer with whichever section happened to say "bleed" most).
+const STOP = new Set('a an and are as at be but by can do does for from has have how i if in into is it its me my no not of on or our so that the their them then there they this to try tries up us was we what when where which who why will with you your rule rules happen happens work works'.split(' '));
+export function stem(w) {
+  let s = String(w).toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (s.length > 4) s = s.replace(/(ing|ed|es|s)$/, '');
+  if (s.length > 4) s = s.replace(/e$/, '');
+  return s;
+}
+export const stems = (text) => String(text || '').toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter((w) => (w.length > 1 || /\d/.test(w)) && !STOP.has(w)).map(stem);
+const bare = (title) => String(title).replace(/^[A-Za-z]+: /, '').replace(/\s*\(.*\)\s*$/, '');
+const INDEX = new WeakMap(); // mod -> the books with their words counted
+function indexOf(mod) {
+  let ix = INDEX.get(mod);
+  if (ix) return ix;
+  const list = books(mod).map((b) => ({ ...b, head: new Set(stems(b.title)), name: stems(bare(b.title)), body: new Set(stems(b.text)) }));
+  const seen = {};
+  for (const b of list) for (const w of new Set([...b.head, ...b.body])) seen[w] = (seen[w] || 0) + 1;
+  ix = { list, weight: (w) => 1 + Math.log((list.length + 1) / ((seen[w] || 0) + 1)) };
+  INDEX.set(mod, ix);
+  return ix;
+}
+const runIn = (hay, needle) => needle.length > 0 && hay.some((_, i) => needle.every((w, k) => hay[i + k] === w));
 export function lookUp(mod, query, { hidden = true, limit = 4 } = {}) {
-  const words = String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  const words = [...new Set(stems(query))];
   if (!words.length) return [];
-  return books(mod)
+  const ix = indexOf(mod);
+  const asked = stems(query);
+  return ix.list
     .filter((b) => hidden || !b.hidden)
     .map((b) => {
-      const t = `${b.title} ${b.text}`.toLowerCase();
-      const head = b.title.toLowerCase();
-      const score = words.reduce((a, w) => a + (head.includes(w) ? 3 : 0) + (t.includes(w) ? 1 : 0), 0);
-      return { ...b, score };
+      let score = words.reduce((a, w) => a + ((b.head.has(w) ? 3 : 0) + (b.body.has(w) ? 1 : 0)) * ix.weight(w), 0);
+      if (score > 0 && runIn(asked, b.name)) score += 8; // the question names this very section
+      return { book: b.book, title: b.title, text: b.text, hidden: b.hidden, score };
     })
     .filter((b) => b.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
+}
+
+// The book's own rule for what a player has just said they try (from the D&D Director, 11 Dec 2026), so the
+// Director runs it as written and not from memory: an ability, a condition or (in a fight) a combat action
+// the words name, a rest, or a ruling whose question the words match. Nothing is made up here: every card is
+// the module's own text.
+const PLAIN = new Set(['use', 'move', 'go', 'look', 'talk', 'take', 'help', 'wait', 'run', 'walk']);
+export function rulesFor(mod, lines, { fight = false, limit = 2 } = {}) {
+  const r = mod.rules || {};
+  const cards = [];
+  if (fight) for (const a of (r.combat && r.combat.actions) || []) cards.push({ title: `Action: ${a.name}`, name: stems(a.name), text: `Costs ${a.cost} of the ${r.combat.actionsPerTurn} actions a turn. ${a.does}` });
+  for (const c of r.conditions || []) cards.push({ title: `Condition: ${c.name}`, name: stems(c.name), text: `${c.effect}${c.ends ? ` Ends: ${c.ends}` : ''}` });
+  for (const b of books(mod)) if (b.book === 'Handbook' && /^Ability: /.test(b.title)) cards.push({ title: b.title, name: stems(bare(b.title)), text: b.text });
+  if (r.rest) cards.push({ title: 'Rest', name: ['rest'], also: [['sleep'], ['camp'], ['catch', 'breath']], text: `Short: ${r.rest.short} Long: ${r.rest.long}` });
+  const out = [];
+  for (const line of lines || []) {
+    const said = stems(line);
+    if (!said.length) continue;
+    for (const c of cards) {
+      if (c.name.length === 1 && PLAIN.has(c.name[0])) continue; // "use", "move": every sentence has them
+      if ([c.name, ...(c.also || [])].some((n) => runIn(said, n)) && !out.some((x) => x.title === c.title)) out.push({ title: c.title, text: c.text, score: 10 + c.name.length });
+    }
+    // A ruling answers a question: it fits when most of the question's own words are in what was said.
+    for (const q of r.rulings || []) {
+      const ask = [...new Set(stems(q.q))];
+      const hit = ask.filter((w) => said.includes(w)).length;
+      if (ask.length && hit >= 2 && hit / ask.length >= 0.5 && !out.some((x) => x.title === `Ruling: ${q.q}`)) out.push({ title: `Ruling: ${q.q}`, text: q.a, score: hit });
+    }
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, limit).map(({ title, text }) => ({ title, text }));
+}
+
+// Who is at a place: the adventure's people listed there ("at"), or named in the place's own text when the
+// adventure does not say. The Director is shown them with what they want, know and hide.
+export function peopleAt(adv, site) {
+  const text = `${(site || {}).read || ''} ${(site || {}).notes || ''}`;
+  return ((adv || {}).npcs || []).filter((n) => {
+    const at = (Array.isArray(n.at) ? n.at : []).filter((id) => ((adv || {}).sites || []).some((x) => x.id === id)); // a place that does not exist is no place
+    if (at.length) return at.includes((site || {}).id);
+    const last = String(n.name || '').trim().split(/\s+/).pop() || '';
+    return [n.name, last.length >= 4 ? last : null].filter(Boolean).some((x) => new RegExp(`(^|[^A-Za-z])${String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z]|$)`).test(text));
+  });
 }

@@ -4,7 +4,8 @@
 
 import { readFileSync } from 'node:fs';
 import { toolbox, toolsFor, charLine, mapBrief } from './tools.js';
-import { term, ladderName } from '../engine/module.js';
+import { term, ladderName, rulesFor, peopleAt } from '../engine/module.js';
+import { notClear } from '../engine/unclear.js';
 import { getSystem } from '../engine/dicesystems.js';
 import { currentKey } from '../engine/ledger.js';
 import { rulesAt, ruleWords } from '../engine/triggers.js';
@@ -43,17 +44,23 @@ export function briefing(s, mod, { reason = '', hostNote = '', lastSeq = -1, cha
   L.push(`SECRETS (yours): ${adv.secrets}`);
   // The chronicle so far (brain/memory.js): what happened before the story below, newest last. recall finds more.
   if (chapters.length) L.push(`\nTHE STORY SO FAR (the chronicle, newest last; recall finds more):\n${chapters.map((c) => `- ${c.site}${c.why === 'night' ? ' (end of a night)' : ''}: ${c.text}`).join('\n')}`);
-  // The cast: who and what the table has met (engine/ledger.js cast.*), this place's first, then the latest.
+  // The cast: who and what the table has met (engine/ledger.js cast.*). Open threads come first, as unfinished
+  // business that stays in front of the Director until it is settled; then this place's cards, then the latest.
   {
     const cards = Object.values(s.cast || {});
     if (cards.length) {
-      const near = cards.filter((c) => c.siteId === here.id);
-      const recent = cards.filter((c) => c.siteId !== here.id).sort((a, b) => b.lastSeq - a.lastSeq).slice(0, 6);
+      const placeName = (id) => (adv.sites.find((x) => x.id === id) || {}).name || id;
+      const facts = (c) => c.facts.slice(-3).map((f) => `${f.text}${f.seen ? '' : ' [players not told]'}`).join('; ') || 'no facts yet';
+      const threads = cards.filter((c) => c.kind === 'thread' && c.open !== false).sort((a, b) => b.lastSeq - a.lastSeq);
+      if (threads.length) L.push(`\nUNFINISHED BUSINESS (${threads.length} open: what the party's own words and deeds set in motion. The world has not forgotten. When the scene gives one room, let it come due through the people and places here; call settle_thread when one truly ends):\n${threads.slice(0, 10).map((c) => `- ${c.name} (begun at ${placeName(c.siteId)}${c.siteId === here.id ? ', HERE' : ''}): ${facts(c)}`).join('\n')}${threads.length > 10 ? `\n${threads.length - 10} more: use recall.` : ''}`);
+      const others = cards.filter((c) => !(c.kind === 'thread' && c.open !== false));
+      const near = others.filter((c) => c.siteId === here.id);
+      const recent = others.filter((c) => c.siteId !== here.id).sort((a, b) => b.lastSeq - a.lastSeq).slice(0, 6);
       const origin = { page: 'from the adventure', table: 'came up at the table', improvised: 'you made this up: it is true now' };
-      const line = (c) => `- ${c.name} (${c.kind}, first met at ${(adv.sites.find((x) => x.id === c.siteId) || {}).name || c.siteId}; ${origin[c.origin] || c.origin}): ${c.facts.slice(-3).map((f) => `${f.text}${f.seen ? '' : ' [players not told]'}`).join('; ') || 'no facts yet'}`;
-      L.push(`\nPEOPLE, PLACES AND THREADS THE TABLE HAS MET (${cards.length} on record; keep them the same, and remember new ones):`);
+      const line = (c) => `- ${c.name} (${c.kind}${c.kind === 'thread' ? `, settled: ${c.outcome || 'done'}` : `, first met at ${placeName(c.siteId)}`}; ${origin[c.origin] || c.origin}): ${facts(c)}`;
+      if (others.length) L.push(`\nPEOPLE, PLACES AND THREADS THE TABLE HAS MET (${others.length} on record; keep every fact true: someone the party helped, cheated, spared or shamed remembers it and treats them accordingly. Remember new ones):`);
       for (const c of [...near, ...recent]) L.push(line(c));
-      const rest = cards.length - near.length - recent.length;
+      const rest = others.length - near.length - recent.length;
       if (rest > 0) L.push(`${rest} more on record: use recall to look anyone up before you bring them back.`);
     }
   }
@@ -62,6 +69,11 @@ export function briefing(s, mod, { reason = '', hostNote = '', lastSeq = -1, cha
   if (here.notes) L.push(`Your notes: ${here.notes}`);
   for (const h of here.hazards || []) L.push(`Hazard: ${h.name}: ${h.stat}${h.skill ? ` + ${h.skill}` : ''} against ${ladderName(mod, h.at)}; on a failure: ${h.fail || 'it costs them'}.`);
   if ((here.clues || []).length) L.push(`Clues to find: ${here.clues.join(' / ')}`);
+  // The people of this place: what each wants, what each will tell, and what each hides.
+  {
+    const people = peopleAt(adv, here);
+    if (people.length) L.push(`PEOPLE HERE (play them from this: what they know they can tell, in their own voice, when asked or when it serves them; what they hide comes out only when it is earned):\n${people.map((n) => `- ${n.name}${n.role ? `, ${n.role}` : ''}.${n.want ? ` Wants: ${n.want}` : ''}${n.voice ? ` Voice: ${n.voice}` : ''}${(n.knows || []).length ? ` Knows: ${n.knows.join(' / ')}` : ''}${n.secret ? ` Hides: ${n.secret}` : ''}`).join('\n')}`);
+  }
   // The place's objects: a character who uses one goes through use_object, so the Engine does what the rules say.
   if ((here.objects || []).length) L.push(`Objects here: ${here.objects.map((o) => (typeof o === 'string' ? o : `${o.name}${o.about ? `: ${o.about}` : ''}`)).join(', ')}. When a character uses one, call use_object.`);
   // The adventure's own rules here: the Engine carries them out itself; the Director only narrates them.
@@ -96,6 +108,15 @@ export function briefing(s, mod, { reason = '', hostNote = '', lastSeq = -1, cha
   if (now) L.push(`\nA STORY SEED COMES INTO PLAY NOW (${s.seedNow.by === 'engine' ? `its moment came: ${s.seedNow.why}` : 'your choice'}). Bring it into the scene this turn${s.seedNow.foes.length ? `; these have arrived: ${s.seedNow.foes.join(', ')}` : ''}${s.fight ? ' (the fight is on)' : ''}:\n${now.text}`);
   const seeds = (s.seeds || []).filter((x) => x.on && (!now || x.id !== now.id) && SEEDS.seedFree(x, s, here.id));
   if (seeds.length) L.push(`\nSTORY SEEDS (the host's; call use_seed with the id when its moment comes or it fits; the Engine brings in "getting nowhere" and "camp" ones by itself):\n${seeds.map((x) => `[${x.id}] ${SEEDS.whenWords(SEEDS.seedPlan(x.text))}:\n${x.text}`).join('\n---\n')}`);
+  // What was said that cannot be acted on yet (engine/unclear.js): asked about, as a human game master would.
+  {
+    const said = s.story.filter((e) => e.kind === 'say' && e.pid && e.seq > lastSeq).slice(-4);
+    const loose = notClear(s, mod, here, adv, said);
+    if (loose.length) L.push(`\nNOT CLEAR YET (ask before anything else: one short question to that player, then stop. No roll, no tool and no outcome on a guess):\n${loose.map((x) => `- ${x.who} said "${x.said}" but ${x.why}.${x.choices.length ? ` The choices here: ${x.choices.join('; ')}.` : ''}`).join('\n')}`);
+    // The book's own rule for what a player has just said they try (engine/module.js rulesFor).
+    const cards = said.length ? rulesFor(mod, said.map((e) => e.text), { fight: !!s.fight }) : [];
+    if (cards.length) L.push(`\nTHE RULE BOOK ON WHAT WAS JUST TRIED (this game's own words. Run it this way: the same roll, the same cost, the same result. Do not make up another rule; the tools still do the rolling):\n${cards.map((c) => `- ${c.title}: ${c.text.replace(/\s+/g, ' ').slice(0, 700)}`).join('\n')}`);
+  }
   L.push(...wordsBrief(s, glossaryOf(mod), here));
   if (hostNote) L.push(`\nTHE HOST ASKS: ${hostNote}`);
   L.push(`\nNOW: ${reason || 'Continue the scene.'}`);

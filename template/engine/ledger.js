@@ -1389,6 +1389,22 @@ H['cast.remember'] = (s, a, ctx) => {
   if (!any && skipped) no('That is one of the party: their sheet already keeps them. Remember the people and threads around them instead.');
   if (!any) no('Give a name to remember.');
 };
+// A thread comes to its end (from the D&D Director, 11 Dec 2026): the promise was kept or broken, the debt paid,
+// the grudge answered. A thread stays open, and in front of the Director as unfinished business, until this is
+// called; the host can open one again.
+H['cast.settle'] = (s, a, ctx) => {
+  hostOnly(ctx);
+  const c = (s.cast || {})[a.id] || (s.cast || {})[castKey(a.name || '')];
+  if (!c) no(`That is not in the table's memory. The open threads: ${Object.values(s.cast || {}).filter((x) => x.kind === 'thread' && x.open !== false).map((x) => x.name).join('; ') || 'none'}.`);
+  if (c.kind !== 'thread') no(`Nothing to settle: ${c.name} is a ${c.kind}, not a thread. Add a fact with remember instead.`);
+  if (a.reopen) { if (c.open !== false) no(`Nothing to do: ${c.name} is already open.`); c.open = true; delete c.outcome; c.lastSeq = s.seq; return; }
+  if (c.open === false) no(`Nothing to do: ${c.name} was already settled (${c.outcome || 'done'}).`);
+  c.open = false;
+  c.outcome = str(String(a.outcome || '').trim(), 240) || 'settled';
+  c.lastSeq = s.seq;
+  c.facts.push({ text: `Settled: ${c.outcome}`, seen: a.seen !== false, seq: s.seq, siteId: s.scene.siteId });
+  if (c.facts.length > MAX_FACTS) c.facts = c.facts.slice(-MAX_FACTS);
+};
 H['cast.forget'] = (s, a, ctx) => {
   hostOnly(ctx);
   const c = (s.cast || {})[a.id];

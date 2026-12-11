@@ -100,16 +100,16 @@ export function toolsFor(mod) {
 export const TOOLS = [
   {
     name: 'look_up_rules',
-    description: 'Search the rule book, handbook, bestiary, lore and adventure notes. Use it before ruling on anything you are not sure of.',
+    description: 'Search the rule book, handbook, bestiary, lore and adventure notes. Use it before ruling on anything you are not sure of: what an ability costs, what a condition does, how a kind of action is rolled. The best match comes first.',
     parameters: obj({ query: S('A few words: "what does a snag cost", a creature\'s name as the briefing gives it, a place\'s name.') }, ['query']),
     run(a, T) {
       const hits = lookUp(T.mod, a.query);
-      return hits.length ? { found: hits.map((h) => ({ book: h.book, title: h.title, text: h.text.slice(0, 900) })) } : { note: `Nothing in the books matches. Rule it the simplest way: a roll against ${(((T.mod.rules.ladder || [])[1] || (T.mod.rules.ladder || [])[0]) || {}).name || 'the middle difficulty'}.` };
+      return hits.length ? { found: hits.map((h) => ({ book: h.book, title: h.title, text: h.text.slice(0, 900) })), note: 'These are the book\'s own words: rule it this way, and do not add to it.' } : { note: `Nothing in the books matches. Rule it the simplest way: a roll against ${(((T.mod.rules.ladder || [])[1] || (T.mod.rules.ladder || [])[0]) || {}).name || 'the middle difficulty'}.` };
     },
   },
   {
     name: 'remember',
-    description: 'Write a person, faction, place or thread into the table\'s memory so it stays the same for the rest of the game: when you give someone a name, a player names something, or a fact about someone is settled at the table (a debt, a grudge, a promise, what they want). One short fact in plain words. Calling it again with the same name adds a fact to the same card. Set seen false only for a fact the players have not been told.',
+    description: 'Write a person, faction, place or thread into the table\'s memory so it stays the same for the rest of the game: when you give someone a name, a player names something, or a fact about someone is settled at the table (a debt, a grudge, a promise, what they want). A thread is unfinished business the party\'s own words or deeds set in motion: it stays in front of you until you call settle_thread. One short fact in plain words. Calling it again with the same name adds a fact to the same card. Set seen false only for a fact the players have not been told.',
     parameters: obj({ name: S('The name the table uses, for example "the lamp keeper" or "Old Harl".'), kind: { type: 'string', enum: ['person', 'faction', 'place', 'thread'], description: 'What it is: a person, a faction, a place, or a thread (a debt, a grudge, a promise: something unresolved).' }, fact: S('One short fact worth remembering.'), seen: { type: 'boolean', description: 'False only when the players have not been told this.' } }, ['name', 'kind', 'fact']),
     run(a, T) {
       const no = T.do({ type: 'cast.remember', name: a.name, kind: a.kind, fact: a.fact, seen: !(a.seen === false || a.seen === 'false') });
@@ -118,6 +118,17 @@ export const TOOLS = [
       if (no) return { refused: no };
       const k = Object.values(T.state.cast || {}).find((c) => c.name.toLowerCase() === String(a.name).trim().toLowerCase());
       return { remembered: true, card: k ? { name: k.name, origin: k.origin, facts: k.facts.length } : null };
+    },
+  },
+  {
+    name: 'settle_thread',
+    description: 'Close a thread shown under UNFINISHED BUSINESS when it has truly come to its end in play: the promise was kept or broken, the debt paid, the grudge answered, the clue followed. Say how it ended in one short line; that stays on record. Do not settle a thread just because the party left: it waits for them.',
+    parameters: obj({ name: S('The thread\'s name as UNFINISHED BUSINESS shows it.'), outcome: S('One short line on how it ended, and who ended it.') }, ['name', 'outcome']),
+    run(a, T) {
+      const no = T.do({ type: 'cast.settle', name: a.name, outcome: a.outcome });
+      // Settled twice, or not a thread: harmless. A note, not a refusal.
+      if (no && /^Nothing to (do|settle)/.test(no)) return { note: `Nothing changed: ${no}` };
+      return no ? { refused: no } : { settled: true };
     },
   },
   {

@@ -614,6 +614,16 @@ function hostPlay() {
       }) : h('small', {}, 'None.')),
       h('div', { class: 'card' }, h('h3', {}, 'The party'), partyList())));
 }
+// Who is at a place (as engine/module.js peopleAt): the people the adventure lists there, or names in its text.
+function peopleHere(adv, site) {
+  const text = `${site.read || ''} ${site.notes || ''}`;
+  return (adv.npcs || []).filter((n) => {
+    const at = (Array.isArray(n.at) ? n.at : []).filter((id) => adv.sites.some((x) => x.id === id));
+    if (at.length) return at.includes(site.id);
+    const last = String(n.name || '').trim().split(/\s+/).pop() || '';
+    return [n.name, last.length >= 4 ? last : null].filter(Boolean).some((x) => text.includes(x));
+  });
+}
 function hostWorld() {
   const adv = M.adventures.find((a) => a.id === S.adventureId) || M.adventures[0];
   const site = adv.sites.find((x) => x.id === S.scene.siteId) || {};
@@ -624,6 +634,8 @@ function hostWorld() {
   return h('div', { class: 'view v-two' },
     h('div', { class: 'side' },
       h('div', { class: 'card' }, h('h3', {}, 'The place'), h('h2', {}, site.name), h('small', {}, site.read), site.notes ? h('small', { class: 'dim' }, `Notes: ${site.notes}`) : null,
+        (site.clues || []).length ? h('small', { class: 'dim' }, `Clues: ${site.clues.join(' / ')}`) : null,
+        peopleHere(adv, site).map((n) => h('small', {}, h('b', {}, n.name), `${n.role ? `, ${n.role}` : ''}.${n.want ? ` Wants: ${n.want}` : ''}${(n.knows || []).length ? ` Knows: ${n.knows.join(' / ')}` : ''}${n.secret ? ` Hides: ${n.secret}` : ''}`)),
         (site.hazards || []).map((z) => h('small', {}, `Hazard: ${z.name}: ${statName(z.stat)}${z.skill ? ` + ${skillName(z.skill)}` : ''} vs ${z.at}; ${z.fail || ''}`)),
         h('div', { class: 'row' }, h('small', {}, 'Go to:'), adv.sites.filter((x) => x.id !== site.id).map((x) => h('button', { class: (site.exits || []).includes(x.id) ? 'go' : '', onclick: () => act({ type: 'site.move', siteId: x.id }) }, x.name)))),
       clocksQuests(true),
@@ -849,10 +861,10 @@ function castCard() {
   const from = { page: 'from the adventure', table: 'came up at the table', improvised: 'made up in play' };
   return h('div', { class: 'card scroll', 'data-key': 'cast' }, h('div', { class: 'row' }, h('h3', { class: 'grow' }, 'The table\'s memory'), h('small', { class: 'dim' }, `${cards.length}`)),
     cards.length ? cards.map((c) => h('div', { class: 'cast-card' },
-      h('div', { class: 'row' }, h('b', { class: 'grow' }, c.name), h('span', { class: 'pill' }, kinds[c.kind] || c.kind), h('button', { title: 'Forget this card', onclick: () => { if (confirm(`Forget ${c.name}? The Director will not read this card again.`)) act({ type: 'cast.forget', id: c.id }); } }, '✕')),
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, c.name), h('span', { class: 'pill' }, c.kind === 'thread' ? (c.open === false ? 'Thread, settled' : 'Thread, open') : (kinds[c.kind] || c.kind)), c.kind === 'thread' ? h('button', { class: 'sm', title: c.open === false ? 'Open this thread again: the Director is shown it as unfinished business' : 'Settle this thread: it stops being unfinished business', onclick: () => { if (c.open === false) act({ type: 'cast.settle', id: c.id, reopen: true }); else { const how = prompt(`How did "${c.name}" end?`, ''); if (how != null) act({ type: 'cast.settle', id: c.id, outcome: how }); } } }, c.open === false ? 'Reopen' : 'Settle') : null, h('button', { title: 'Forget this card', onclick: () => { if (confirm(`Forget ${c.name}? The Director will not read this card again.`)) act({ type: 'cast.forget', id: c.id }); } }, '✕')),
       h('small', { class: 'faint' }, from[c.origin] || c.origin),
       c.facts.map((f, i) => h('div', { class: 'row cast-fact' }, h('small', { class: 'grow' }, f.text, f.seen ? '' : ' (players not told)'), h('button', { class: 'sm', title: 'Forget this fact', onclick: () => act({ type: 'cast.forget', id: c.id, fact: i }) }, '✕')))))
-      : h('small', { class: 'dim' }, 'Nobody yet. The Director writes down the people, places and threads the party meets, so they stay the same all game.'));
+      : h('small', { class: 'dim' }, 'Nobody yet. The Director writes down the people, places and threads the party meets, so they stay the same all game. A thread (a promise, a debt, a grudge) stays open, and in front of the Director, until it is settled.'));
 }
 function hostChronicle() {
   const C = ui.chronicle || HELLO.chronicle || { chapters: [] };
