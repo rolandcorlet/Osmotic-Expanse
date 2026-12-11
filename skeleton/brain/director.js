@@ -111,7 +111,8 @@ export function briefing(s, mod, { reason = '', hostNote = '', lastSeq = -1, cha
   // What was said that cannot be acted on yet (engine/unclear.js): asked about, as a human game master would.
   {
     const said = s.story.filter((e) => e.kind === 'say' && e.pid && e.seq > lastSeq).slice(-4);
-    const loose = notClear(s, mod, here, adv, said);
+    const asked = [...s.story].reverse().find((e) => e.kind === 'narration');
+    const loose = notClear(s, mod, here, adv, said, asked ? asked.text : '');
     if (loose.length) L.push(`\nNOT CLEAR YET (ask before anything else: one short question to that player, then stop. No roll, no tool and no outcome on a guess):\n${loose.map((x) => `- ${x.who} said "${x.said}" but ${x.why}.${x.choices.length ? ` The choices here: ${x.choices.join('; ')}.` : ''}`).join('\n')}`);
     // The book's own rule for what a player has just said they try (engine/module.js rulesFor).
     const cards = said.length ? rulesFor(mod, said.map((e) => e.text), { fight: !!s.fight }) : [];

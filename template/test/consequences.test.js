@@ -7,7 +7,7 @@ import { viewFor } from '../engine/ledger.js';
 import { briefing } from '../brain/director.js';
 import { toolbox } from '../brain/tools.js';
 import { lookUp, rulesFor, peopleAt } from '../engine/module.js';
-import { notClear } from '../engine/unclear.js';
+import { notClear, yesOrNo } from '../engine/unclear.js';
 import { adviseAdventure } from '../engine/schema.js';
 import { makeRng } from '../engine/dice.js';
 import { mod, table, diver } from './helpers.js';
@@ -82,6 +82,13 @@ test('words that cannot be acted on are listed for the Director to ask about', (
   assert.match(notClear(state, mod, site, adv, say('I use my ability'))[0].why, /which ability/);
   const named = mod.handbook.abilities[0].name;
   assert.deepEqual(notClear(state, mod, site, adv, say(`I use my ability, ${named}`)), []);
+  // "Yes" to a yes-or-no question is an answer; "same" needs someone to be the same as.
+  assert.deepEqual(notClear(state, mod, site, adv, say('yes'), 'The rope is taut. Do you pull it?'), []);
+  assert.equal(notClear(state, mod, site, adv, say('yes'), 'The rope is taut. What do you do?').length, 1);
+  assert.equal(yesOrNo('It waits. Will you ring it, Moll?'), true);
+  assert.equal(yesOrNo('Moll, what do you do?'), false);
+  assert.match(notClear(state, mod, site, adv, say('same'))[0].why, /did not say what they do/);
+  assert.deepEqual(notClear(state, mod, site, adv, [{ kind: 'say', pid: 'p2', who: 'Other', text: 'I tie off the line' }, ...say('same')]), []);
   // The Director's own lines and the host's are never questioned.
   assert.deepEqual(notClear(state, mod, site, adv, [{ kind: 'say', who: 'Director', text: 'ok' }]), []);
 });

@@ -55,7 +55,7 @@ and the **player** address for phones on the same Wi-Fi. Options: `--port 8790`,
   settled: the Director says how it ended, or the host presses **Settle** on the Chronicle tab's memory card
   (**Reopen** brings it back). People the party helped or wronged are played accordingly.
 * **Asking when it is not clear:** when a player's words leave out what decides the outcome ("I attack" with two
-  enemies, "let's go" with two ways on, "I use my ability" with none named, a bare "ok"), the Director asks that
+  enemies, "let's go" with two ways on, "I use my ability" with none named, a bare "ok" to an open question), the Director asks that
   player one short question, with the choices the scene really has, and does nothing until they answer.
 * **The game's own rule, in front of the Director:** when a player names an ability, a condition, a rest, a combat
   action (in a fight) or something one of the module's rulings answers, the Director is shown that rule in the
