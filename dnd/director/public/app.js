@@ -204,6 +204,7 @@ function connect() {
 
 function onState(data) {
   state = data;
+  if (info && data.voice) info.voice = data.voice; // Kokoro came or went, or the host chose another voice
   online = true;
   if (adv && state.adventure && state.adventure !== adv.id) {
     if (local) { const a = local.adventure(); adv = { ...a, adventures: adv.adventures }; } else { reloadAdventure(); return; }
@@ -278,7 +279,9 @@ async function boot() {
     return;
   }
   if (role === 'home') { render(); return; }
-  const res = await fetch(`/api/scenario?${auth()}`);
+  // A first request that drops (a phone just waking its Wi-Fi) is tried again, not left as a blank page.
+  let res = null;
+  while (!res) { try { res = await fetch(`/api/scenario?${auth()}`); } catch (e) { await new Promise((r) => setTimeout(r, 1500)); } }
   if (res.status === 403) {
     const why = await res.json().catch(() => ({}));
     if (why.need === 'code') codeBad = true; else keyBad = true;
@@ -878,7 +881,7 @@ function playHtml() {
   const reqs = myRequests();
   const lvl = canLevel(p) ? '<section class="card ask lvl-glow"><h3>Level up!</h3><div>You have enough experience for the next level.</div><button class="btn primary" data-act="tab" data-t="build">Level up now</button></section>' : '';
   return `<div class="lay-two">
-    <div class="col">${reqs.map((q) => requestCard(q, p)).join('')}${storyCard({ input: sayBox(), face: 'tiny' })}</div>
+    <div class="col">${askCard()}${reqs.map((q) => requestCard(q, p)).join('')}${storyCard({ input: sayBox(), face: 'tiny' })}</div>
     <div class="col scroll" data-scroll="play2">${lvl}${fightCard()}${state.fight ? actionsCard(p) : ''}${clocksCard()}
       ${p ? `<section class="card"><h3><span class="row nw" style="gap:0">${sigil(p.clsName, { title: `${p.raceName || ''} ${p.clsName || ''}`.trim() })}${esc(p.name)}</span><span class="right"><span class="chip">AC ${p.ac}</span><span class="chip">${p.hp}/${p.maxHp} hp${p.tempHp ? ` +${p.tempHp}` : ''}</span></span></h3>${vial(`hp:${p.id}`, p.hp / Math.max(1, p.maxHp), { title: `${p.hp} of ${p.maxHp} hit points` })}${deathHtml(p)}${condControls(p)}
         ${p.cast && p.cast.slots.some((x) => x[0]) ? gems(`slots:${p.id}`, p.cast.slots.map(([m, u], k) => ({ label: R.ordinal(k + 1), max: m, used: u })), { title: 'Spell slots: lit ones are ready' }) : ''}</section>` : ''}
@@ -918,13 +921,28 @@ const takeable = () => (state ? Object.values(state.pcs).filter((c) => !c.dead &
 function takeoverHtml() {
   if (role !== 'player' || LOCAL || myPc()) return '';
   const list = takeable();
-  if (!list.length) return '';
+  const busy = Object.values(state.pcs).filter((c) => !c.dead && !c.quick && c.playerId && c.playerId !== pid && !list.includes(c));
+  const mine = (state.takeAsks || []).find((x) => x.pid === pid);
+  const asking = busy.map((c) => { const m = mine && mine.pcId === c.id ? mine : null; const who = esc((state.players[c.playerId] || {}).name || 'another player');
+    return `<div class="pc-free"><div class="grow"><b>${esc(c.name)}</b> <span class="small dim">level ${c.level} ${esc(c.raceName || '')} ${esc(c.clsName || '')}</span>
+      <div class="small">${m ? (m.refused ? `${who} is keeping ${esc(c.name)}.` : `Waiting for ${who} or the DM to say yes…`) : `played by ${who}, who is here`}</div></div>
+      ${m && !m.refused ? '<button class="btn" data-act="pc.unask">Stop asking</button>' : `<button class="btn" data-act="pc.ask" data-id="${c.id}">${m ? 'Ask again' : 'Ask to take over'}</button>`}</div>`; }).join('');
+  if (!list.length && !busy.length) return '';
+  if (!list.length) return `<section class="card ask"><h3>Take over a character</h3><div class="small dim">Everyone in the party has a player. Ask, and that player or the DM can hand theirs to you.</div><div class="takeover">${asking}</div><div class="small dim">Or pick a ready-made hero below, or make your own.</div></section>`;
   return `<section class="card ask"><h3>Take over a character<span class="right small dim">${list.length} free</span></h3>
     <div class="small dim">Play one already in the party: nobody is playing them, their player has offered them, or their player is not connected.</div>
     <div class="takeover">${list.map((c) => `<div class="pc-free"><div class="grow"><b>${esc(c.name)}</b> <span class="small dim">level ${c.level} ${esc(c.raceName || '')} ${esc(c.clsName || '')}</span>
       <div class="small">${c.hp}/${c.maxHp} hp · AC ${c.ac}${c.playerId ? (c.open ? ` · offered by ${esc((state.players[c.playerId] || {}).name || 'a player')}` : ` · ${esc((state.players[c.playerId] || {}).name || 'their player')} is not connected`) : (c.ownerId ? ' · waiting for a player (sits out fights)' : ' · played by the DM for now')}</div></div>
-      <button class="btn primary" data-act="pc.take" data-id="${c.id}">Take over</button></div>`).join('')}</div>
+      <button class="btn primary" data-act="pc.take" data-id="${c.id}">Take over</button></div>`).join('')}${asking}</div>
     <div class="small dim">Or pick a ready-made hero below, or make your own.</div></section>`;
+}
+// Somebody asks to take over a character whose player is here: that player and the DM can answer.
+function askCard() {
+  if (!state || LOCAL || (role !== 'host' && role !== 'player')) return '';
+  const asks = (state.takeAsks || []).filter((x) => !x.refused && state.pcs[x.pcId] && (role === 'host' || state.pcs[x.pcId].playerId === pid));
+  return asks.map((x) => `<section class="card ask"><h3>${esc(x.name)} asks to take over ${esc(x.pcName)}</h3>
+    <div class="small dim">${role === 'host' ? `${esc((state.players[state.pcs[x.pcId].playerId] || {}).name || 'Nobody')} plays ${esc(x.pcName)} now, and can answer too.` : `If you say yes, ${esc(x.name)} plays ${esc(x.pcName)} from now on, and you can take over or make another character.`}</div>
+    <div class="row"><button class="btn primary" data-act="pc.yes" data-id="${x.pcId}" data-pid="${esc(x.pid)}">Hand ${esc(x.pcName)} over</button><button class="btn" data-act="pc.no" data-id="${x.pcId}" data-pid="${esc(x.pid)}">No</button></div></section>`).join('');
 }
 // Offering, stepping back from or handing back the character you play.
 function seatCard(p) {
@@ -1099,7 +1117,7 @@ function lvlInput(p) {
 function levelUpHtml(p) {
   if (!canLevel(p)) {
     return `<div class="stack"><section class="card"><h3>${esc(p.name)}</h3><div>Level ${p.level}. ${nextXp(p) != null ? `Level ${p.level + 1} at ${nextXp(p)} XP (you have ${p.xp || 0}).` : 'The highest level.'}</div>
-      <div class="note">To make a new character, your current one must be retired by the DM (or fall in battle).</div></section>${sheetPreview(p)}</div>`;
+      <div class="note">To make a new character, your current one must be deleted by the DM (or fall in battle), or handed to another player (Your seat, on your sheet).</div></section>${sheetPreview(p)}</div>`;
   }
   if (!ui.lvl.spells) ui.lvl.spells = JSON.parse(JSON.stringify(p.input.spells || {}));
   const input = lvlInput(p);
@@ -1351,8 +1369,20 @@ function savesHtml() {
 
 
 // ------------------------------------------------------------------ voice
+// Kokoro's voices by name: bm_george is a British man. A mix typed by hand ("am_michael(5)+am_fenrir(3)") is kept.
+const KOKORO_KIND = { bm: 'British men', bf: 'British women', am: 'American men', af: 'American women' };
+function kokoroHtml(hv, v) {
+  const K = hv.kokoro || { ready: false, voices: [] };
+  const cur = v.outVoice || 'bm_fable';
+  if (!K.ready) return '<div class="note warn"><b>Kokoro is not running on this computer.</b> Double-click "Start Kokoro voice.bat" in the Director\'s folder (it needs Docker Desktop). The Director switches to it by itself within half a minute. Until then each screen uses its own voice.</div>';
+  const list = K.voices.filter((x) => !/_v0/.test(x));
+  const nice = (x) => { const n = x.slice(3).split('_')[0]; return n[0].toUpperCase() + n.slice(1); };
+  return `<div class="row"><label class="fld grow"><span class="fl">Voice</span><select data-k="voice.outVoice" data-bind="voice.outVoice">${list.includes(cur) ? '' : `<option value="${esc(cur)}" selected>Your own mix (${esc(cur)})</option>`}${Object.entries(KOKORO_KIND).map(([k, n]) => `<optgroup label="${n}">${list.filter((x) => x.startsWith(`${k}_`)).map((x) => `<option value="${esc(x)}"${x === cur ? ' selected' : ''}>${esc(nice(x))}${x === 'bm_fable' ? ' (the usual storyteller)' : ''}</option>`).join('')}</optgroup>`).join('')}</select></label>
+    <label class="fld"><span class="fl">Speed</span><select data-k="voice.outSpeed" data-bind="voice.outSpeed">${[...new Set(['0.8', '0.9', '1', '1.1', '1.25', String(v.outSpeed || 1)])].sort((a, b) => a - b).map((x) => `<option value="${esc(x)}"${x === String(v.outSpeed || 1) ? ' selected' : ''}>${x === '1' ? 'Normal' : `${esc(x)} times`}</option>`).join('')}</select></label></div>
+    <span class="small dim">Choose a voice and press Save: every screen changes at once, and the test button speaks with it.</span>`;
+}
 function voiceCard() {
-  const hv = (adv && adv.voice) || null;
+  const hv = (state && state.voiceHost) || (adv && adv.voice) || null;
   if (!hv) return '<section class="card"><div class="empty">Voice settings are on the host computer\'s Director only.</div></section>';
   const v = ui.voice;
   if (!v.loaded) {
@@ -1360,10 +1390,11 @@ function voiceCard() {
   }
   const seg = (act, cur, opts) => `<div class="seg">${opts.map(([id, name]) => `<button class="${cur === id ? 'on' : ''}" data-act="${act}" data-id="${id}">${name}</button>`).join('')}</div>`;
   const f = (label, bind, val, ph = '', type = 'text') => `<label class="fld"><span class="fl">${label}</span><input type="${type}" data-k="${bind}" data-bind="${bind}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"></label>`;
-  return `<section class="card"><h3>Voice<span class="right"><span class="chip">${hv.out.engine === 'server' ? 'Speech server' : 'Each screen\'s own voice'}</span></span></h3>
+  return `<section class="card"><h3>Voice<span class="right"><span class="chip">${hv.out.engine === 'server' ? 'Speech server' : hv.out.engine === 'auto' && hv.kokoro.ready ? 'Kokoro is speaking' : 'Each screen\'s own voice'}</span></span></h3>
     <div class="stack-in" style="display:flex;flex-direction:column;gap:10px">
-      <div class="fld"><span class="fl">The Director speaks with</span>${seg('v.out', v.outEngine, [['browser', 'Each screen\'s own voice'], ['server', 'A speech server']])}
-        <span class="small dim">The table screen reads the narration aloud; phones and this screen have a Read aloud switch of their own. A speech server (for example Kokoro on this computer) gives one steady voice everywhere and keeps working on a phone with no voice installed. Only the Director's narration is ever sent to it.</span></div>
+      <div class="fld"><span class="fl">The Director speaks with</span>${seg('v.out', v.outEngine, [['auto', 'Kokoro'], ['browser', 'Each screen\'s own voice'], ['server', 'Another speech server']])}
+        <span class="small dim">The table screen reads the narration aloud; phones and this screen have a Read aloud switch of their own. Kokoro is a natural voice that runs free on this computer: it gives one steady voice everywhere and keeps working on a phone with no voice installed. Only the Director's narration is ever sent to it.</span></div>
+      ${v.outEngine === 'auto' ? kokoroHtml(hv, v) : ''}
       ${v.outEngine === 'browser' ? `<div class="fld"><span class="fl">Which of the screen's voices</span>${seg('v.screen', v.outScreen, [['gb-male', 'British man'], ['gb-female', 'British woman'], ['us-male', 'American man'], ['us-female', 'American woman'], ['any', 'Screen default']])}
         <span class="small dim">Each screen picks the closest voice it has installed. Windows has "George" or "Ryan"; Macs and iPhones have "Daniel"; Chrome has "Google UK English Male". If a screen has no British man, it falls back to the nearest English voice.</span></div>` : ''}
       ${v.outEngine === 'server' ? `${f('Speech server address', 'voice.outUrl', v.outUrl, 'http://localhost:8880/v1')}${f(hv.out.keySet ? 'API key · saved on this computer' : 'API key (only if the server asks for one)', 'voice.outKey', v.outKey, hv.out.keySet ? 'Paste a new key to replace the saved one' : '', 'password')}
@@ -1503,7 +1534,7 @@ function hostRunHtml() {
       <section class="card"><h3>Quests</h3>${state.quests.map((q) => `<div class="row nw small"><button class="chip${q.done ? ' ok' : ''}" data-act="quest" data-id="${q.id}">${q.done ? '✓' : '○'}</button><span class="grow${q.done ? ' faint' : ''}">${esc(q.text)}</span></div>`).join('') || '<div class="empty">None.</div>'}
         <div class="row nw"><input type="text" class="grow" data-k="h.quest" data-bind="host.quest" value="${esc(ui.host.quest)}" placeholder="New quest"><button class="btn sm" data-act="quest.add">Add</button></div></section></div>
     <div class="col">${face ? hostFaceCard() : ''}${storyCard({ input: narr })}</div>
-    <div class="col scroll" data-scroll="r3">${fightCard()}
+    <div class="col scroll" data-scroll="r3">${askCard()}${fightCard()}
       ${!state.fight && foes.some((f) => !f.dead) ? `<section class="card"><div class="row wrap"><button class="btn primary grow" data-act="fight.start">Start a fight here</button><button class="btn" data-act="fight.startauto" title="Roll everyone's initiative now">…rolling for everyone</button>${foes.some((f) => f.hidden && !f.dead) ? '<button class="btn" data-act="foe.reveal">Reveal hidden</button>' : ''}</div></section>` : ''}
       <section class="card"><h3>Monsters here<span class="right"><button class="btn sm" data-act="tab" data-t="encounter">Add</button></span></h3>${foes.length ? foes.map(foeCard).join('') : '<div class="empty">None here.</div>'}</section>
       ${askRollCard()}
@@ -1517,7 +1548,8 @@ function partyHtml() {
   const pcs = Object.values(state.pcs);
   const players = Object.values(state.players);
   const L = ui.host.loot; const X = ui.host.xp;
-  return `<div class="lay-two"><div class="col scroll" data-scroll="pa1">
+  return `<div class="lay-two"><div class="col scroll" data-scroll="pa1">${askCard()}
+      ${pcs.length ? `<section class="card"><h3>Characters</h3>${pcs.map((c) => `<div class="row nw"><span class="grow"><b>${esc(c.name)}</b> <span class="small dim">level ${c.level} ${esc(c.clsName || '')} · ${c.dead ? 'dead' : c.playerId ? esc((state.players[c.playerId] || {}).name || 'a player') : LOCAL ? '' : 'no player'}</span></span><button class="btn sm danger" data-act="retire" data-id="${c.id}" title="Take ${esc(c.name)} out of the game">Delete</button></div>`).join('')}</section>` : ''}
       <section class="card"><h3>Rewards and rests</h3>
         <div class="row nw"><input type="number" style="max-width:110px" data-bind="host.xp.amount" data-k="xp.a" value="${esc(X.amount)}" placeholder="XP"><input type="text" class="grow" data-bind="host.xp.why" data-k="xp.w" value="${esc(X.why)}" placeholder="for…"><button class="btn" data-act="xp.give">Share XP</button><button class="btn" data-act="xp.each">XP each</button></div>
         <div class="row nw"><select style="max-width:180px" data-bind="host.loot.pc" data-live="1"><option value="">The party (split)</option>${pcs.map((p) => `<option value="${p.id}" ${L.pc === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><input type="number" style="max-width:90px" data-bind="host.loot.gold" data-k="loot.g" value="${esc(L.gold)}" placeholder="gp"><input type="text" class="grow" list="itemlist" data-bind="host.loot.item" data-k="loot.i" value="${esc(L.item)}" placeholder="Item (e.g. Potion of Healing)"><button class="btn" data-act="loot.give">Give</button></div>
@@ -1538,7 +1570,7 @@ function partyHtml() {
           <label class="fld"><span class="fl">Passive Perception</span><input type="number" data-k="q.pp" data-bind="host.q.passive" value="${esc((ui.host.q || {}).passive || '')}"></label></div>
         <div class="row"><button class="btn primary" data-act="q.add">Add to the party</button><span class="grow"></span><button class="btn" data-act="h.build">Full character builder</button></div>
         <div class="small dim">${LOCAL ? 'The full builder makes a complete sheet with attacks, spells and features.' : 'A character with no player is played by the AI Director.'}</div></section>
-    </div><div class="col scroll" data-scroll="pa2">${ui.host.building ? buildHostHtml() : pcs.map((p) => `${sheetHtml(p, { host: true })}<section class="card"><div class="row"><button class="btn sm" data-act="insp" data-id="${p.id}">${p.inspiration ? 'Spend inspiration' : 'Give inspiration'}</button><button class="btn sm danger" data-act="retire" data-id="${p.id}">Retire ${esc(p.name)}</button></div></section>`).join('') || '<section class="card"><div class="empty">No characters yet. Add them on the left.</div></section>'}</div></div>`;
+    </div><div class="col scroll" data-scroll="pa2">${ui.host.building ? buildHostHtml() : pcs.map((p) => `${sheetHtml(p, { host: true })}<section class="card"><div class="row"><button class="btn sm" data-act="insp" data-id="${p.id}">${p.inspiration ? 'Spend inspiration' : 'Give inspiration'}</button><button class="btn sm danger" data-act="retire" data-id="${p.id}">Delete ${esc(p.name)}</button></div></section>`).join('') || '<section class="card"><div class="empty">No characters yet. Add them on the left.</div></section>'}</div></div>`;
 }
 function buildHostHtml() {
   // The host's builder: the same screens as a player's (the host has no character of their own).
@@ -1573,7 +1605,10 @@ function adventureHtml() {
         ${(s.foes || []).length ? `<div class="small"><b>Monsters:</b> ${s.foes.map((f) => `${f.count} ${esc(f.name || f.monster)} (${esc((ix.monster[f.monster] || {}).name || f.monster)})`).join(', ')}</div>` : ''}
         ${(s.objects || []).length ? `<div class="small"><b>Things to use:</b> ${s.objects.map((o) => (typeof o === 'string' ? esc(o) : `${esc(o.name)}${o.note ? ` <span class="faint">(${esc(o.note)})</span>` : ''}`)).join(', ')}</div>` : ''}
         ${s.treasure ? `<div class="small"><b>Treasure:</b> ${esc(s.treasure)}</div>` : ''}</section>`).join('')}</div>
-    <div class="col scroll" data-scroll="ad2"><section class="card"><h3>New game</h3>
+    <div class="col scroll" data-scroll="ad2"><section class="card"><h3>Restart this campaign</h3>
+      <div class="small dim">${esc(adv.name)} from its first scene.${LOCAL ? '' : ' The players stay at the table, and the game as it stands is kept on the Saves tab.'}</div>
+      <div class="row"><button class="btn danger" data-act="campaign.restart" data-keep="1">Restart, keep the characters</button><button class="btn danger" data-act="campaign.restart" data-keep="0">Restart with new characters</button></div></section>
+      <section class="card"><h3>Play a different adventure</h3>
       <label class="fld"><span class="fl">Adventure</span><select data-bind="newGame.adv" data-live="1">${(adv.adventures || []).map((a) => `<option value="${a.id}" ${(N.adv || adv.id) === a.id ? 'selected' : ''}>${esc(a.name)} (levels ${esc(a.levels)})</option>`).join('')}</select></label>
       <div class="small dim">${esc(((adv.adventures || []).find((a) => a.id === (N.adv || adv.id)) || {}).blurb || '')}</div>
       <label class="row"><input type="checkbox" data-bind="newGame.keepChars" ${N.keepChars ? 'checked' : ''}> Keep the characters (healed and rested)</label>
@@ -1866,7 +1901,9 @@ const ACT = {
   'v.out': (d) => { ui.voice.outEngine = d.id; },
   'v.screen': (d) => { ui.voice.outScreen = d.id; },
   'v.in': (d) => { ui.voice.inEngine = d.id; },
-  'v.test': () => { V.blocked = false; V.q.push({ text: 'The fog curls along the river, and somewhere in it a lantern swings.', clip: serverVoice() ? fetchClip('The fog curls along the river, and somewhere in it a lantern swings.') : null }); pumpVoice(); },
+  // The one line the host lets a screen ask for (brain/voice.js TEST_LINE): any other was refused, so the test
+  // always spoke with the browser's own voice.
+  'v.test': () => { const text = (info && info.voice && info.voice.testLine) || 'The lamps gutter, and somewhere ahead something waits to be found.'; stopVoice(); V.blocked = false; V.q.push({ text, clip: serverVoice() ? fetchClip(text) : null }); pumpVoice(); },
   'bk.convert': async () => {
     const B = ui.books;
     B.busy = true; render();
@@ -1911,6 +1948,15 @@ const ACT = {
   'key.go': () => { const q = new URLSearchParams(location.search); q.set('key', ui.keyTry.trim().toUpperCase()); location.href = `${location.pathname}?${q}`; },
   'code.go': () => { const q = new URLSearchParams(location.search); q.set('t', ui.keyTry.trim().toUpperCase()); location.href = `${location.pathname}?${q}`; },
   'pc.take': (d) => send({ type: 'pc.take', pcId: d.id }).then((ok) => { if (ok) { ui.tab = 'play'; toast(`You are now playing ${(state.pcs[d.id] || {}).name || 'them'}.`, true); } return ok; }),
+  'pc.ask': (d) => send({ type: 'pc.ask', pcId: d.id }),
+  'pc.unask': () => send({ type: 'pc.ask', cancel: true }),
+  'pc.yes': (d) => send({ type: 'pc.answer', pcId: d.id, pid: d.pid, yes: true }),
+  'pc.no': (d) => send({ type: 'pc.answer', pcId: d.id, pid: d.pid, yes: false }),
+  'campaign.restart': async (d) => {
+    const keep = d.keep === '1';
+    if (!confirm(`Restart ${adv.name} from the beginning?\n\nThe story, quests, fights and places go back to the start. ${LOCAL ? '' : 'The players stay at the table. '}${keep ? 'The characters stay, healed and rested, with their level and gear.' : 'The characters are cleared, and everyone makes a new one.'}\n\n${LOCAL ? 'Undo brings this game back while the page stays open.' : 'This game is kept on the Saves tab first.'}`)) return;
+    if (await send({ type: 'session.new', adventureId: adv.id, keepCharacters: keep, restart: true })) { ui.tab = 'run'; toast(`${adv.name} starts again from the beginning.`, true); }
+  },
   'pc.open': () => { const p = myPc(); return p ? send({ type: 'pc.open', pcId: p.id, open: !p.open }) : null; },
   'pc.leave': () => { const p = myPc(); if (!p || !confirm(`Step back from ${p.name}? They follow the party and sit out fights until someone takes them over; you can take them back yourself.`)) return null; return send({ type: 'pc.open', pcId: p.id, open: true, leave: true }); },
   'pc.return': () => { const p = myPc(); return p ? send({ type: 'pc.return', pcId: p.id }) : null; },
@@ -2067,7 +2113,7 @@ const ACT = {
   'q.add': async () => { const q = ui.host.q || {}; if (await send({ type: 'pc.quick', name: q.name, cls: q.cls, level: q.level, ac: q.ac, hp: q.hp, init: q.init, passive: q.passive })) ui.host.q = { level: '1' }; },
   insp: (d) => { const p = state.pcs[d.id]; return send({ type: 'inspiration', pcId: d.id, give: !p.inspiration }); },
   'player.remove': (d) => { const p = state.players[d.id]; if (!p) return null; const pc = p.pcId && state.pcs[p.pcId]; if (!confirm(pc ? `Remove ${p.name} from the table? ${pc.name} stays with the party and sits out fights until someone takes them over.` : `Remove ${p.name} from the table?`)) return null; return send({ type: 'player.remove', pid: d.id }); },
-  retire: (d) => { if (confirm(`Retire ${state.pcs[d.id].name}? They leave the party.`)) return send({ type: 'pc.retire', pcId: d.id }); return null; },
+  retire: (d) => { const c = state.pcs[d.id]; if (!c) return null; const who = c.playerId && state.players[c.playerId]; if (confirm(`Delete ${c.name}? Their sheet and everything they carry go with them.${who ? ` ${who.name} stays at the table and can make or take over another character.` : ''} Undo brings them back.`)) return send({ type: 'pc.retire', pcId: d.id }); return null; },
   newgame: () => { ui.newGame.open = true; },
   'newgame.no': () => { ui.newGame.open = false; },
   'newgame.go': async () => { const N = ui.newGame; if (await send({ type: 'session.new', adventureId: N.adv || adv.id, keepCharacters: N.keepChars })) { ui.newGame = { open: false, adv: '', keepChars: true }; ui.tab = 'run'; } },

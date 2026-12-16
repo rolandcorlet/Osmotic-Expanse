@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { systemRng } from './engine/dice.js';
 import { listModules, loadModule, saveModule, check, books, moduleHome, allModules } from './engine/module.js';
-import { newSession, apply, viewFor, RuleError } from './engine/ledger.js';
+import { newSession, restart, apply, viewFor, RuleError } from './engine/ledger.js';
 import { createMapStore, MAX_PICTURE } from './mapfiles.js';
 import { cleanPictures, linkArt } from './engine/pictures.js';
 import { directorTurn } from './brain/director.js';
@@ -28,9 +28,9 @@ import { createVoice } from './brain/voice.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const MOD_DIR = join(ROOT, 'modules');
-const SAVE_DIR = join(ROOT, 'saves');
 const PUB = join(ROOT, 'public');
 const arg = (k, d = '') => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
+const SAVE_DIR = arg('saves', '') || join(ROOT, 'saves'); // --saves <folder>: a game of its own, for trying things out
 const PORT = Number(arg('port', process.env.PORT || 8790));
 const HOST_KEY = arg('key', '') || randomBytes(4).toString('hex');
 mkdirSync(SAVE_DIR, { recursive: true });
@@ -175,7 +175,8 @@ const clients = new Set(); // { res, role, pid }
 // The players whose screens are open now (Roly, 29 Nov: someone logging on could not take over the
 // character of a player who was not there). A character whose player is not connected can be taken over.
 const onlinePids = () => [...new Set([...clients].filter((c) => c.role === 'player' && c.pid).map((c) => c.pid))];
-const viewOf = (role) => ({ ...viewFor(state, role), online: onlinePids() });
+// tableOpen: with no table screen to read the narration out, each player's own screen does.
+const viewOf = (role) => ({ ...viewFor(state, role), online: onlinePids(), tableOpen: [...clients].some((c) => c.role === 'table'), voice: voice.publicView(), ...(role === 'host' ? { voiceCfg: voice.hostView() } : {}) });
 function push() {
   for (const c of clients) {
     try { c.res.write(`event: state\ndata: ${JSON.stringify(viewOf(c.role))}\n\n`); } catch (e) { clients.delete(c); }
@@ -347,10 +348,10 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       const c = { res, role, pid: role === 'player' ? String(url.searchParams.get('pid') || '').slice(0, 40) : null };
       clients.add(c);
-      if (c.pid) push(); else res.write(`event: state\ndata: ${JSON.stringify(viewOf(role))}\n\n`);
+      if (c.pid || role === 'table') push(); else res.write(`event: state\ndata: ${JSON.stringify(viewOf(role))}\n\n`);
       res.write(`event: thinking\ndata: ${JSON.stringify({ on: !!directing })}\n\n`);
       const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* gone */ } }, 25000);
-      req.on('close', () => { clearInterval(ping); clients.delete(c); if (c.pid) push(); });
+      req.on('close', () => { clearInterval(ping); clients.delete(c); if (c.pid || role === 'table') push(); });
       return;
     }
     if (req.method === 'GET' && p === '/api/hello') {
@@ -477,9 +478,22 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (p === '/api/new') { proposal = null; loadGame({ moduleId: b.module || state.moduleId, adventureId: b.adventure, fresh: true }); push(); json(res, 200, { ok: true }); return; }
+      // The same adventure from the beginning, the same people at the table. The game as it stands is kept first.
+      if (p === '/api/restart') {
+        if (directing) { json(res, 200, { ok: false, error: 'The Director is in the middle of a turn. Wait for it, then restart.' }); return; }
+        slots.save(`Before restart ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`).catch((e) => console.log(`The game before the restart could not be saved: ${e.message}`));
+        proposal = null;
+        const old = state;
+        history.push(old);
+        state = restart(old, mod, { keepCharacters: b.keepCharacters !== false });
+        state.seq = old.seq + 1;
+        persist(); push(); directorEvent(false);
+        json(res, 200, { ok: true });
+        return;
+      }
       if (p === '/api/settings') {
         if (b.op === 'ai') settings.configure(b);
-        if (b.op === 'voice') voice.configure(b);
+        if (b.op === 'voice') { voice.configure(b); push(); }
         json(res, 200, { ok: true, ai: settings.publicView(), voiceCfg: voice.hostView() }); return;
       }
       if (p === '/api/models') {
@@ -533,6 +547,7 @@ setInterval(() => {
   slots.autosave().catch((e) => console.log(`The autosave could not be written: ${e.message}`));
 }, Number(arg('autosave-ms', '300000'))).unref();
 
+voice.watch(push).then((on) => { if (on) console.log('  The Director speaks with Kokoro, running on this computer.\n'); });
 server.listen(PORT, () => {
   const lan = addresses()[0] || 'this-computer';
   console.log(`\n  ${mod.module.name} on the Skeleton\n`);

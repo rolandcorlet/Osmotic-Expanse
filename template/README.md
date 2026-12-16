@@ -39,7 +39,8 @@ Node.js 18 or later; nothing to install.
 
 It prints three addresses: the **host console** (keep its key private), the **table screen** for a shared display,
 and the **player** address for phones on the same Wi-Fi. Options: `--port 8790`, `--module <id>`,
-`--adventure <id>`, `--new` (start fresh), `--key <secret>`.
+`--adventure <id>`, `--new` (start fresh), `--key <secret>`,
+`--saves <folder>` (a separate game, for trying things out).
 
 ## Play
 
@@ -72,8 +73,13 @@ and the **player** address for phones on the same Wi-Fi. Options: `--port 8790`,
   discard; if the table moved on meanwhile, approving asks it again. Choose its AI on the
   **AI** tab: Gemini, Claude, OpenAI, OpenRouter, Groq and others online, or Ollama, LM Studio and llama.cpp on your own
   computer. The model must be able to call tools.
-* **Voice**: each screen can read the Director aloud with its own voice, or a speech server (Kokoro, Piper) can speak
-  for all of them.
+* **Voice**: the table screen reads the Director aloud; with no table screen open, each player's screen does. Run
+  `Start Kokoro voice.bat` (it needs Docker Desktop) for Kokoro, a natural voice that is free and runs on this
+  computer: it is found by itself. Without it each screen uses its own voice. Pick the voice on the **Voice** tab.
+* **Taking over a character**: a new player can take one nobody plays at once, or ask for one that is played; its
+  player or the host says yes or no.
+* **Deleting a character** and **restarting the campaign** (Game tab, host only): a restart keeps the players, with the
+  same characters or new ones, and keeps the old game under Saved games.
 * **Undo** (Game tab) takes back the last change. The game saves itself after every change.
 * **Joining from anywhere:** `Start game (online).bat` (or `--online`) asks the free cloudflared program for a
   public link. Players outside your Wi-Fi need the **table code** it prints. Every screen (table, host Game tab,

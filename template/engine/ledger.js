@@ -39,6 +39,20 @@ export function newSession(mod, adventureId) {
   return s;
 }
 
+// The same adventure again, from its first scene, with the same people at the table. The characters come along
+// whole again (their level, gear and notes as they are now), or everyone makes a new one.
+export function restart(old, mod, { keepCharacters = true } = {}) {
+  const s = newSession(mod, old.adventureId);
+  for (const p of Object.values(old.players || {})) s.players[p.id] = { ...p, charId: keepCharacters ? p.charId : null };
+  if (keepCharacters) for (const c of Object.values(old.chars || {})) s.chars[c.id] = { ...structuredClone(c), health: c.healthMax, strain: 0, conds: [], down: false };
+  s.nextId = Math.max(old.nextId || 1, s.nextId);
+  s.director = { mode: (old.director || {}).mode || 'off' };
+  s.seeds = structuredClone(old.seeds || []);
+  s.hostNotes = old.hostNotes || '';
+  for (const k of ['face', 'replyLength', 'fitOff']) if (old[k]) s[k] = old[k];
+  return s;
+}
+
 const adventureOf = (s, mod) => mod.ix.adventure[s.adventureId] || mod.adventures[0];
 const siteOf = (s, mod, id = s.scene.siteId) => (adventureOf(s, mod).sites || []).find((x) => x.id === id);
 
@@ -510,10 +524,35 @@ H['char.release'] = (s, a, ctx) => {
   hostOnly(ctx);
   const ch = s.chars[a.charId];
   if (!ch) no('There is no such character.');
+  if (a.playerId && !s.players[a.playerId]) no('That player is not at the table.');
   if (ch.playerId && s.players[ch.playerId]) s.players[ch.playerId].charId = null;
   ch.playerId = a.playerId || null;
-  if (ch.playerId && s.players[ch.playerId]) s.players[ch.playerId].charId = ch.id;
+  const p = ch.playerId && s.players[ch.playerId];
+  if (p) {
+    // The character they played before is left free, not tied to a player who has gone on to another.
+    const had = p.charId && s.chars[p.charId];
+    if (had && had.id !== ch.id && had.playerId === p.id) had.playerId = null;
+    p.charId = ch.id;
+  }
+  dropAsks(s, (x) => x.charId === ch.id || x.pid === a.playerId);
 };
+// The host deletes a character: off the party, the fight and the map. Undo brings them back.
+H['char.delete'] = (s, a, ctx) => {
+  hostOnly(ctx);
+  if (ctx.ai) no('Only the host can delete a character.');
+  const ch = s.chars[a.charId];
+  if (!ch) no('There is no such character.');
+  const p = ch.playerId && s.players[ch.playerId];
+  if (p && p.charId === ch.id) p.charId = null;
+  dropFromOrder(s, ctx, `char:${ch.id}`);
+  delete s.chars[ch.id];
+  s.requests = s.requests.filter((q) => q.charId !== ch.id);
+  if (s.map && s.map.at) delete s.map.at[`char:${ch.id}`];
+  dropAsks(s, (x) => x.charId === ch.id);
+  story(s, ctx, 'event', `${ch.name} has left the party.`, 'Engine');
+};
+// Players asking to take over a character whose own player is here: that player, or the host, answers.
+const dropAsks = (s, which) => { if (s.takeAsks) s.takeAsks = s.takeAsks.filter((x) => !which(x)); };
 // The host takes someone off the table (a phone that joined by mistake, or a player who has gone home).
 // Their character, if they had one, stays in the party with no player: the AI Director plays it.
 H['player.remove'] = (s, a, ctx) => {
@@ -523,6 +562,7 @@ H['player.remove'] = (s, a, ctx) => {
   const ch = p.charId && s.chars[p.charId];
   if (ch && ch.playerId === p.id) ch.playerId = null;
   delete s.players[p.id];
+  dropAsks(s, (x) => x.pid === p.id);
   story(s, ctx, 'event', ch ? `${p.name} has left the table. ${ch.name} stays with the party and sits out fights until someone takes them over.` : `${p.name} has left the table.`);
 };
 // The AI Director's face on every screen (Roly, 30 Nov 2026): the host picks one of the heads, or the pictures.
@@ -554,10 +594,36 @@ H['char.take'] = (s, a, ctx) => {
   if (!ch) no('There is no such character.');
   const from = ch.playerId && s.players[ch.playerId];
   const away = !!from && Array.isArray(ctx.online) && !ctx.online.includes(ch.playerId);
-  if (from && ch.playerId !== ctx.pid && !away) no(`${ch.name} is played by ${from.name}, who is here.`);
+  if (from && ch.playerId !== ctx.pid && !away) no(`${ch.name} is played by ${from.name}, who is here. Ask to take them over.`);
+  handOver(s, ctx, ch, me, away);
+};
+function handOver(s, ctx, ch, me, away = false) {
+  const from = ch.playerId && ch.playerId !== me.id && s.players[ch.playerId];
   if (from) from.charId = null;
-  ch.playerId = ctx.pid; me.charId = ch.id;
-  story(s, ctx, 'event', `${me.name} takes over ${ch.name}${from ? ` from ${from.name}, who is not connected` : ''}.`, 'Engine');
+  ch.playerId = me.id; me.charId = ch.id;
+  dropAsks(s, (x) => x.charId === ch.id || x.pid === me.id);
+  story(s, ctx, 'event', `${me.name} takes over ${ch.name}${from ? ` from ${from.name}${away ? ', who is not connected' : ''}` : ''}.`, 'Engine');
+}
+H['char.ask'] = (s, a, ctx) => {
+  if (isHost(ctx)) no('The host gives characters out in the Characters list.');
+  const me = s.players[ctx.pid];
+  if (!me) no('Join the table first.');
+  if (a.cancel) { dropAsks(s, (x) => x.pid === me.id); return; }
+  if (me.charId && s.chars[me.charId]) no('You already have a character.');
+  const ch = s.chars[a.charId];
+  if (!ch) no('There is no such character.');
+  dropAsks(s, (x) => x.pid === me.id);
+  s.takeAsks = [...(s.takeAsks || []), { pid: me.id, name: me.name, charId: ch.id, charName: ch.name }];
+};
+H['char.answer'] = (s, a, ctx) => {
+  if (ctx.ai) no('A player or the host answers that.');
+  const ask = (s.takeAsks || []).find((x) => x.pid === a.pid && x.charId === a.charId && !x.refused);
+  const ch = ask && s.chars[ask.charId]; const me = ask && s.players[ask.pid];
+  if (!ch || !me) no('Nobody is waiting for that answer.');
+  if (!isHost(ctx) && ch.playerId !== ctx.pid) no(`Only the player of ${ch.name}, or the host, can answer.`);
+  if (!a.yes) { ask.refused = true; return; }
+  if (me.charId && s.chars[me.charId]) no(`${me.name} has a character already.`);
+  handOver(s, ctx, ch, me);
 };
 H['char.notes'] = (s, a, ctx) => { const ch = ownChar(s, ctx, a.charId); ch.notes = str(a.text, 2000); };
 

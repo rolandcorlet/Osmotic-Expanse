@@ -32,7 +32,7 @@ let HELLO = null; // module, settings
 let M = null; // the module
 const ui = {
   tab: store.get(`tab-${ROLE}`, null), say: '', narrate: '', hostNote: '', search: '', director: null, convert: { log: [], running: false, result: null },
-  build: { origin: '', calling: '', stats: {}, skills: {}, name: '', look: '', want: '' }, lastRollId: null, models: [], readAloud: store.get('read', false),
+  build: { origin: '', calling: '', stats: {}, skills: {}, name: '', look: '', want: '' }, lastRollId: null, models: [], readAloud: store.get('read', null),
   form: {},
 };
 
@@ -171,6 +171,9 @@ function faceReacts() {
   faceSeen = Math.max(faceSeen, last);
   if (fresh.length) face.react(fresh.map((e) => e.text).reverse());
 }
+// Does this screen read the narration out? As chosen here; until then the table screen does, and with no table
+// screen open each player's own.
+const readHere = () => (ROLE === 'host' ? !!store.get('host-read', false) : ui.readAloud != null ? !!ui.readAloud : ROLE === 'table' || !S.tableOpen);
 function speakNew() {
   const narr = S.story.filter((e) => e.kind === 'narration');
   // What was said before this screen opened is not read out; a game with no narration yet reads its first.
@@ -180,7 +183,7 @@ function speakNew() {
   const idx = narr.findIndex((e) => e.id === V.spoken);
   const fresh = idx >= 0 ? narr.slice(idx + 1) : V.spoken === '' ? narr : [];
   V.spoken = last.id; store.set(`spoken-${ROLE}`, last.id);
-  if (!ui.readAloud || (ROLE === 'host' && !store.get('host-read', false))) { if (fresh.length) face.mime(fresh.map((e) => e.text).join(' ')); return; }
+  if (!readHere()) { if (fresh.length) face.mime(fresh.map((e) => e.text).join(' ')); return; }
   for (const e of fresh) speak(e.text);
   // A browser with no voices to speak with: the face still mouths the words.
   const server = HELLO && HELLO.voice && HELLO.voice.out === 'server';
@@ -436,7 +439,7 @@ function playerStory() {
   return h('div', { class: 'view v-play' },
     h('div', { class: 'card story-card' }, h('div', { class: 'row story-head' }, faceSlot('tiny', true), h('span', { class: 'grow' }), skipBtn(), replyBtn()), storyView(),
       h('div', { class: 'say-box' }, h('input', { id: 'say', placeholder: `What does ${c.name} do or say?`, value: ui.say, oninput: (e) => { ui.say = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') sendSay(); } }), h('button', { class: 'go', onclick: sendSay }, 'Say'))),
-    h('div', { class: 'side' },
+    h('div', { class: 'side' }, askCards(),
       mine.map((q) => { const sp = specFor(c, q.stat, q.skill); return h('div', { class: 'card roll-card req-card' }, h('h2', {}, `Roll ${statName(q.stat)}${q.skill ? ` + ${skillName(q.skill)}` : ''}`), h('small', {}, q.reason),
         h('div', { class: 'row' }, h('span', { class: 'pill acc' }, sp.label), h('small', {}, `about ${pct(chance(SYS(), sp, q.at))} to succeed`)),
         h('div', { class: 'row' }, h('button', { class: 'go', onclick: () => act({ type: 'roll.make', id: q.id }) }, 'Roll the dice'),
@@ -470,11 +473,22 @@ function turnLeft(c) {
 // is not connected now (S.online: the players' screens open on the host).
 function takeoverCard() {
   const free = Object.values(S.chars).filter((c) => !c.gone && c.playerId !== PID && (!c.playerId || !S.players[c.playerId] || !(S.online || []).includes(c.playerId)));
-  if (!free.length) return null;
+  const busy = Object.values(S.chars).filter((c) => !c.gone && c.playerId && c.playerId !== PID && !free.includes(c));
+  if (!free.length && !busy.length) return null;
+  const mine = (S.takeAsks || []).find((x) => x.pid === PID);
   return h('div', { class: 'card ask' }, h('h3', {}, 'Take over a character'),
-    h('small', { class: 'dim' }, 'Play one already in the party: nobody is playing them, or their player is not connected.'),
+    h('small', { class: 'dim' }, free.length ? 'Play one already in the party: nobody is playing them, or their player is not connected.' : 'Everyone in the party has a player. Ask, and that player or the host can hand theirs to you.'),
     free.map((c) => h('div', { class: 'row' }, h('b', { class: 'grow' }, c.name, ' ', h('small', { class: 'dim' }, `${callingName(c)}${c.playerId && S.players[c.playerId] ? ` · ${S.players[c.playerId].name} is not connected` : ' · nobody plays them'}`)),
-      h('button', { class: 'go', onclick: () => act({ type: 'char.take', charId: c.id }) }, 'Take over'))));
+      h('button', { class: 'go', onclick: () => act({ type: 'char.take', charId: c.id }) }, 'Take over'))),
+    busy.map((c) => { const m = mine && mine.charId === c.id ? mine : null; const who = (S.players[c.playerId] || {}).name || 'another player';
+      return h('div', { class: 'row' }, h('b', { class: 'grow' }, c.name, ' ', h('small', { class: 'dim' }, m ? (m.refused ? `${who} is keeping ${c.name}.` : `Waiting for ${who} or the host to say yes…`) : `${callingName(c)} · played by ${who}, who is here`)),
+        m && !m.refused ? h('button', { onclick: () => act({ type: 'char.ask', cancel: true }) }, 'Stop asking') : h('button', { onclick: () => act({ type: 'char.ask', charId: c.id }) }, m ? 'Ask again' : 'Ask to take over')); }));
+}
+// Somebody asks to take over a character whose player is here: that player and the host can answer.
+function askCards() {
+  return (S.takeAsks || []).filter((x) => !x.refused && S.chars[x.charId] && (ROLE === 'host' || S.chars[x.charId].playerId === PID)).map((x) => h('div', { class: 'card ask' }, h('h3', {}, `${x.name} asks to take over ${x.charName}`),
+    h('small', { class: 'dim' }, ROLE === 'host' ? `${(S.players[S.chars[x.charId].playerId] || {}).name || 'Nobody'} plays ${x.charName} now, and can answer too.` : `If you say yes, ${x.name} plays ${x.charName} from now on, and you can take over or make another character.`),
+    h('div', { class: 'row' }, h('button', { class: 'go', onclick: () => act({ type: 'char.answer', charId: x.charId, pid: x.pid, yes: true }) }, `Hand ${x.charName} over`), h('button', { onclick: () => act({ type: 'char.answer', charId: x.charId, pid: x.pid, yes: false }) }, 'No'))));
 }
 async function sendSay() { const t = ui.say.trim(); if (!t) return; if (await act({ type: 'say', text: t })) { ui.say = ''; render(); } }
 function sheetView(c) {
@@ -522,7 +536,7 @@ function tableView() {
   return h('div', { class: 'view v-table' },
     h('div', { class: 'card story-card face-left' }, h('div', { class: 'face-col' }, faceSlot('big'), skipBtn(), replyBtn()), storyView(true)),
     h('div', { class: 'side' }, placeCard(), fightStrip(), rollCard(S.rolls.at(-1)), h('div', { class: 'card' }, h('h3', {}, 'The party'), partyList()), clocksQuests(), joinCard(),
-      h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: ui.readAloud, onchange: (e) => { ui.readAloud = e.target.checked; store.set('read', ui.readAloud); unlockAudio(); } }), 'Read the Director aloud on this screen')));
+      h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: readHere(), onchange: (e) => { ui.readAloud = e.target.checked; store.set('read', ui.readAloud); if (!ui.readAloud) stopVoice(); unlockAudio(); } }), 'Read the Director aloud on this screen')));
 }
 
 // ---------------------------------------------------------------- the host console
@@ -585,7 +599,7 @@ function hostPlay() {
     h('div', { class: 'card' }, storyView(),
       h('div', { class: 'say-box' }, h('input', { id: 'narrate', placeholder: 'Narrate as the Director (Enter to send)', value: ui.narrate, oninput: (e) => { ui.narrate = e.target.value; }, onkeydown: async (e) => { if (e.key === 'Enter' && ui.narrate.trim() && await act({ type: 'narrate', text: ui.narrate })) { ui.narrate = ''; render(); } } }),
         h('button', { onclick: async () => { if (ui.narrate.trim() && await act({ type: 'narrate', text: ui.narrate })) { ui.narrate = ''; render(); } } }, 'Narrate'))),
-    h('div', { class: 'side' },
+    h('div', { class: 'side' }, askCards(),
       proposalCard,
       // The AI Director's face, larger on the host's play screen, and the quick change of face for every screen (Roly, 30 Nov 2026).
       h('div', { class: 'card' }, h('div', { class: 'row host-face' }, faceSlot('host'), h('div', { class: 'grow host-face-side' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'AI Director'), d && d.busy ? h('span', { class: 'pill acc' }, 'thinking…') : null, replyBtn()),
@@ -786,18 +800,27 @@ function hostSeeds() {
         : h('small', { class: 'dim' }, 'Nothing yet. The Engine brings a seed in at its moment and rolls its chance; the Director may bring one in when it fits. Both show here.')));
 }
 
+// Kokoro's voices by name: bm_george is a British man. A mix typed by hand is kept.
+const KOKORO_KIND = { bm: 'British men', bf: 'British women', am: 'American men', af: 'American women' };
+function kokoroPart(K, v, pick) {
+  if (!K || !K.ready) return h('div', { class: 'log' }, 'Kokoro is not running on this computer. Double-click "Start Kokoro voice.bat" in this folder (it needs Docker Desktop). The Director switches to it by itself within half a minute; until then each screen uses its own voice.');
+  const cur = v.voice || 'bm_fable'; const list = K.voices.filter((x) => !/_v0/.test(x));
+  const nice = (x) => { const n = x.slice(3).split('_')[0]; return n[0].toUpperCase() + n.slice(1); };
+  return h('label', { class: 'fld' }, h('span', {}, 'Voice'), h('select', { onchange: (e) => pick(e.target.value) }, list.includes(cur) ? null : opt(cur, `Your own mix (${cur})`, true),
+    Object.entries(KOKORO_KIND).map(([k, n]) => h('optgroup', { label: n }, list.filter((x) => x.startsWith(`${k}_`)).map((x) => opt(x, `${nice(x)}${x === 'bm_fable' ? ' (the usual storyteller)' : ''}`, x === cur))))));
+}
 function hostVoice() {
   const v = HELLO.voiceCfg.out;
   const f = ui.form.voice = ui.form.voice || { url: v.url, model: v.model, voice: v.voice, key: '' };
-  const save = async (extra = {}) => { const r = await post('/api/settings', { op: 'voice', out: { url: f.url, model: f.model, voice: f.voice, key: f.key, ...extra } }); if (r.ok) { HELLO.voiceCfg = r.voiceCfg; HELLO.voice = { ...HELLO.voice, out: r.voiceCfg.out.engine, screenVoice: r.voiceCfg.out.screenVoice }; render(); toast('Saved.', true); } };
+  const save = async (extra = {}) => { const r = await post('/api/settings', { op: 'voice', out: { url: f.url, model: f.model, voice: f.voice, key: f.key, ...extra } }); if (r.ok) { HELLO.voiceCfg = r.voiceCfg; render(); toast('Saved.', true); } };
   return h('div', { class: 'view v-two' }, h('div', { class: 'card scroll' }, h('h2', {}, 'Voice'),
-    h('label', { class: 'fld' }, h('span', {}, 'Who speaks the narration'), h('select', { onchange: (e) => save({ engine: e.target.value }) }, opt('browser', 'Each screen\'s own voice (free, no set-up)', v.engine === 'browser'), opt('server', 'A speech server (Kokoro, Piper or a cloud service)', v.engine === 'server'))),
-    h('label', { class: 'fld' }, h('span', {}, 'Screen voice'), h('select', { onchange: (e) => save({ screenVoice: e.target.value }) }, ['gb-male', 'gb-female', 'us-male', 'us-female', 'any'].map((x) => opt(x, x, x === v.screenVoice)))),
+    h('label', { class: 'fld' }, h('span', {}, 'Who speaks the narration'), h('select', { onchange: (e) => save({ engine: e.target.value }) }, opt('auto', 'Kokoro: a natural voice on this computer (free)', v.engine === 'auto'), opt('browser', 'Each screen\'s own voice (free, no set-up)', v.engine === 'browser'), opt('server', 'Another speech server (Piper or a cloud service)', v.engine === 'server'))),
+    v.engine === 'auto' ? kokoroPart(HELLO.voiceCfg.kokoro, v, (voice) => { f.voice = voice; save(); }) : h('label', { class: 'fld' }, h('span', {}, 'Screen voice'), h('select', { onchange: (e) => save({ screenVoice: e.target.value }) }, ['gb-male', 'gb-female', 'us-male', 'us-female', 'any'].map((x) => opt(x, x, x === v.screenVoice)))),
     v.engine === 'server' ? [h('label', { class: 'fld' }, h('span', {}, 'Speech server address (ends in /v1)'), h('input', { id: 'v-url', value: f.url, oninput: (e) => { f.url = e.target.value; } })),
       h('div', { class: 'grid2' }, h('label', { class: 'fld' }, h('span', {}, 'Model'), h('input', { id: 'v-model', value: f.model, oninput: (e) => { f.model = e.target.value; } })), h('label', { class: 'fld' }, h('span', {}, 'Voice'), h('input', { id: 'v-voice', value: f.voice, oninput: (e) => { f.voice = e.target.value; } }))),
       h('label', { class: 'fld' }, h('span', {}, `Key ${v.keySet ? '(set)' : '(none needed on this PC)'}`), h('input', { id: 'v-key', type: 'password', value: f.key, oninput: (e) => { f.key = e.target.value; } }))] : null,
     h('div', { class: 'row' }, h('button', { onclick: () => save() }, 'Save'), h('button', { class: 'go', onclick: () => { unlockAudio(); speak('The lamps gutter, and somewhere ahead something waits to be found.'); } }, 'Test')),
-    h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: store.get('host-read', false), onchange: (e) => { store.set('host-read', e.target.checked); ui.readAloud = e.target.checked; store.set('read', e.target.checked); } }), 'Also read aloud on this console')));
+    h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: store.get('host-read', false), onchange: (e) => { store.set('host-read', e.target.checked); if (!e.target.checked) stopVoice(); } }), 'Also read aloud on this console')));
 }
 // Saved games (server.js /api/saves, slots.js): save under a name, load (Undo brings back the game before),
 // delete; the autosave keeps one slot per game, every five minutes while it changes.
@@ -884,6 +907,13 @@ function hostChronicle() {
         h('button', { onclick: () => { if (Q.q.trim()) chronicleOp('search', { q: Q.q }); } }, 'Search')),
       Q.found ? (Q.found.hits.length ? Q.found.hits.map((x) => h('div', { class: 'list-line' }, h('div', { class: 'grow' }, h('small', { class: 'dim' }, `${x.from === 'chronicle' ? 'Chronicle' : x.who || ''}${x.site ? ` · ${x.site}` : ''}${x.when ? ` · ${x.when}` : ''}`), h('div', {}, x.text)))) : h('small', {}, 'Nothing found.')) : h('small', { class: 'dim' }, 'Everything said, narrated and done in this game, earlier nights included, and the chronicle.'))));
 }
+async function restartGame(keepCharacters) {
+  if (!confirm(`Restart ${(M.adventures.find((a) => a.id === S.adventureId) || {}).name} from the beginning?\n\nThe story, quests, fights and places go back to the start. The players stay at the table. ${keepCharacters ? 'The characters stay, whole again, with their level and gear.' : 'The characters are cleared, and everyone makes a new one.'}\n\nThis game is kept under Saved games first.`)) return;
+  const r = await post('/api/restart', { keepCharacters });
+  if (!r.ok) { toast(r.error); return; }
+  ui.tab = 'play'; toast('The campaign starts again from the beginning.', true); render();
+  savesOp('list');
+}
 function hostGame() {
   const f = ui.form.game = ui.form.game || { module: S.moduleId, adventure: S.adventureId };
   return h('div', { class: 'view v-two' },
@@ -891,14 +921,18 @@ function hostGame() {
       h('small', {}, `Playing ${M.module.name}: ${(M.adventures.find((a) => a.id === S.adventureId) || {}).name}.`),
       h('div', { class: 'row' }, h('button', { onclick: async () => { const r = await post('/api/undo', {}); if (!r.ok) toast(r.error); } }, 'Undo the last change')),
       ...savesCard(),
+      h('h3', {}, 'Restart this campaign'),
+      h('small', {}, 'The adventure from its first scene. The players stay at the table, and the game as it stands is kept under Saved games.'),
+      h('div', { class: 'row' }, h('button', { class: 'warn', onclick: () => restartGame(true) }, 'Restart, keep the characters'), h('button', { class: 'warn', onclick: () => restartGame(false) }, 'Restart with new characters')),
       h('h3', {}, 'New game'),
       h('label', { class: 'fld' }, h('span', {}, 'Module'), h('select', { onchange: (e) => { f.module = e.target.value; render(); } }, HELLO.modules.map((m) => opt(m.id, `${m.name}: ${m.tagline}`, m.id === f.module)))),
       f.module === S.moduleId ? h('label', { class: 'fld' }, h('span', {}, 'Adventure'), h('select', { onchange: (e) => { f.adventure = e.target.value; } }, M.adventures.map((a) => opt(a.id, a.name, a.id === f.adventure)))) : h('small', {}, 'Its first adventure starts; choose another after.'),
       h('div', { class: 'row' }, h('button', { onclick: async () => { const r = await post('/api/check', { id: f.module }); ui.form.checked = r; render(); } }, 'Check the module'),
         h('button', { class: 'warn', onclick: async () => { if (!confirm('Start a new game? The current one can be brought back with Undo only until the host restarts.')) return; const r = await post('/api/new', { module: f.module, adventure: f.module === S.moduleId ? f.adventure : undefined }); if (r.ok) location.reload(); else toast(r.error); } }, 'Start a new game')),
       ui.form.checked ? h('div', { class: 'log' }, ui.form.checked.ok === false && ui.form.checked.error ? ui.form.checked.error : ui.form.checked.errors.length ? ui.form.checked.errors.map((e) => `• ${e}\n`) : ['Valid: every section checks out.\n', ...((ui.form.checked.advice || []).length ? [`\nAdvice (valid, but the Director is likely to stumble there):\n`, ...ui.form.checked.advice.map((e) => `~ ${e}\n`)] : [])]) : null),
-    h('div', { class: 'card scroll' }, ...cloudCard(), h('h3', {}, 'Players'), Object.values(S.players).map((p) => h('div', { class: 'list-line' }, h('span', { class: 'grow' }, p.name), h('small', {}, p.charId && S.chars[p.charId] ? S.chars[p.charId].name : 'no character'), h('button', { class: 'sm', title: 'Remove from the table', onclick: () => { const ch = p.charId && S.chars[p.charId]; if (confirm(ch ? `Remove ${p.name} from the table? ${ch.name} stays with the party and sits out fights until someone takes them over.` : `Remove ${p.name} from the table?`)) act({ type: 'player.remove', pid: p.id }); } }, '✕'))),
-      h('h3', {}, 'Characters'), Object.values(S.chars).map((c) => h('div', { class: 'list-line' }, h('span', { class: 'grow' }, c.name), h('select', { style: 'width:auto;max-width:50%', onchange: (e) => act({ type: 'char.release', charId: c.id, playerId: e.target.value || null }) }, opt('', 'nobody', !c.playerId), Object.values(S.players).map((p) => opt(p.id, p.name, p.id === c.playerId))))),
+    h('div', { class: 'card scroll' }, askCards(), ...cloudCard(), h('h3', {}, 'Players'), Object.values(S.players).map((p) => h('div', { class: 'list-line' }, h('span', { class: 'grow' }, p.name), h('small', {}, p.charId && S.chars[p.charId] ? S.chars[p.charId].name : 'no character'), h('button', { class: 'sm', title: 'Remove from the table', onclick: () => { const ch = p.charId && S.chars[p.charId]; if (confirm(ch ? `Remove ${p.name} from the table? ${ch.name} stays with the party and sits out fights until someone takes them over.` : `Remove ${p.name} from the table?`)) act({ type: 'player.remove', pid: p.id }); } }, '✕'))),
+      h('h3', {}, 'Characters'), Object.values(S.chars).map((c) => h('div', { class: 'list-line' }, h('span', { class: 'grow' }, c.name), h('select', { style: 'width:auto;max-width:50%', onchange: (e) => act({ type: 'char.release', charId: c.id, playerId: e.target.value || null }) }, opt('', 'nobody', !c.playerId), Object.values(S.players).map((p) => opt(p.id, p.name, p.id === c.playerId))),
+        h('button', { class: 'sm warn', title: `Take ${c.name} out of the game`, onclick: () => { const who = S.players[c.playerId]; if (confirm(`Delete ${c.name}? Their sheet and everything they carry go with them.${who ? ` ${who.name} stays at the table and can make or take over another character.` : ''} Undo brings them back.`)) act({ type: 'char.delete', charId: c.id }); } }, 'Delete'))),
       joinCard()));
 }
 
@@ -958,7 +992,7 @@ function view() {
   if (gate) return gate;
   if (tab === 'sheet') return sheetView(me());
   if (tab === 'rules') return rulesView(false);
-  if (tab === 'voice') return h('div', { class: 'view v-one' }, h('div', { class: 'card' }, h('h2', {}, 'Voice'), h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: ui.readAloud, onchange: (e) => { ui.readAloud = e.target.checked; store.set('read', ui.readAloud); unlockAudio(); } }), 'Read the Director aloud on my phone'), h('button', { onclick: () => { unlockAudio(); speak('The lamps gutter, and somewhere ahead something waits to be found.'); } }, 'Test')));
+  if (tab === 'voice') return h('div', { class: 'view v-one' }, h('div', { class: 'card' }, h('h2', {}, 'Voice'), h('label', { class: 'row' }, h('input', { type: 'checkbox', style: 'width:auto', checked: readHere(), onchange: (e) => { ui.readAloud = e.target.checked; store.set('read', ui.readAloud); if (!ui.readAloud) stopVoice(); unlockAudio(); } }), 'Read the Director aloud on this screen'), h('button', { onclick: () => { unlockAudio(); speak('The lamps gutter, and somewhere ahead something waits to be found.'); } }, 'Test')));
   return playerStory();
 }
 function render() {
@@ -1013,7 +1047,10 @@ function scene() {
 applyColours();
 if (ROLE !== 'host') initScene({ store });
 (async () => {
-  HELLO = await (await fetch(`/api/hello?${qs()}`)).json();
+  // A first request that drops (a phone just waking its Wi-Fi) is tried again, not left as a blank page.
+  let res = null;
+  while (!res) { try { res = await fetch(`/api/hello?${qs()}`); } catch (e) { await new Promise((r) => setTimeout(r, 1500)); } }
+  HELLO = await res.json();
   // From outside the host's network without the table code: ask for it.
   if (HELLO.need === 'code') { document.getElementById('main').replaceChildren(codeView()); return; }
   if (ROLE === 'host' && HELLO.role !== 'host') { document.getElementById('main').replaceChildren(h('div', { class: 'card' }, 'This host link needs its key: use the address the host computer printed when it started.')); return; }
@@ -1024,6 +1061,8 @@ if (ROLE !== 'host') initScene({ store });
     const next = JSON.parse(e.data);
     const reload = S && next.moduleId !== S.moduleId;
     S = next;
+    if (HELLO && S.voice) HELLO.voice = S.voice; // Kokoro came or went, or the host chose another voice
+    if (HELLO && S.voiceCfg) HELLO.voiceCfg = S.voiceCfg;
     if (reload) { location.reload(); return; }
     // A roll asked of this player: to the Story tab, then the alert (the flash, the banner, the buzz).
     const asked = ROLE === 'player' && me() ? S.requests.find((q) => q.charId === me().id && !ui.seenReq[q.id]) : null;

@@ -144,7 +144,7 @@ const onlinePids = () => {
   return [...new Set([...[...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid), ...[...polled].filter(([, t]) => now - t < 20000).map(([p]) => p)])];
 };
 function payloadFor(role, pid) {
-  const view = { ...viewFor(state, role, pid), online: onlinePids() };
+  const view = { ...viewFor(state, role, pid), online: onlinePids(), voice: voice.publicView(), ...(role === 'host' ? { voiceHost: voice.hostView() } : {}) };
   return director ? { ...view, director: director.view(role) } : view;
 }
 
@@ -634,6 +634,7 @@ setInterval(() => {
 
 director = createDirector({ getState: () => state, commit, act: (a) => { act('host', null, a); save(); broadcast(); }, memory, getScenario: () => scenario, bestiary, saveDir: SAVE_DIR, rng, onChange: broadcast });
 director.init();
+voice.watch(broadcast).then((on) => { if (on) console.log(' The Director speaks with Kokoro, running on this computer.'); });
 server.listen(PORT, '0.0.0.0', () => {
   const ips = addresses();
   const line = '-'.repeat(62);

@@ -219,6 +219,7 @@ function connect() {
 function onState(data) {
   {
     state = data;
+    if (info && data.voice) info.voice = data.voice; // Kokoro came or went, or the host chose another voice
     online = true;
     if (sc && state.scenarioId && state.scenarioId !== sc.id) { reloadScenario(); return; }
     const last = lastRoll();
@@ -1909,8 +1910,20 @@ function directorHtml() {
 }
 
 // Where the Director's voice and the players' Talk buttons get their speech from.
+// Kokoro's voices by name: bm_george is a British man. A mix typed by hand ("am_michael(5)+am_fenrir(3)") is kept.
+const KOKORO_KIND = { bm: 'British men', bf: 'British women', am: 'American men', af: 'American women' };
+function kokoroHtml(hv, v) {
+  const K = hv.kokoro || { ready: false, voices: [] };
+  const cur = v.outVoice || 'bm_fable';
+  if (!K.ready) return '<div class="note warn"><b>Kokoro is not running on this computer.</b> Double-click "Start Kokoro voice.bat" in the Director\'s folder (it needs Docker Desktop). The Director switches to it by itself within half a minute. Until then each screen uses its own voice.</div>';
+  const list = K.voices.filter((x) => !/_v0/.test(x));
+  const nice = (x) => { const n = x.slice(3).split('_')[0]; return n[0].toUpperCase() + n.slice(1); };
+  return `<div class="row"><label class="fld grow"><span class="fl">Voice</span><select data-k="voice.outVoice" data-bind="voice.outVoice">${list.includes(cur) ? '' : `<option value="${esc(cur)}" selected>Your own mix (${esc(cur)})</option>`}${Object.entries(KOKORO_KIND).map(([k, n]) => `<optgroup label="${n}">${list.filter((x) => x.startsWith(`${k}_`)).map((x) => `<option value="${esc(x)}"${x === cur ? ' selected' : ''}>${esc(nice(x))}${x === 'bm_fable' ? ' (the usual storyteller)' : ''}</option>`).join('')}</optgroup>`).join('')}</select></label>
+    <label class="fld"><span class="fl">Speed</span><select data-k="voice.outSpeed" data-bind="voice.outSpeed">${[...new Set(['0.8', '0.9', '1', '1.1', '1.25', String(v.outSpeed || 1)])].sort((a, b) => a - b).map((x) => `<option value="${esc(x)}"${x === String(v.outSpeed || 1) ? ' selected' : ''}>${x === '1' ? 'Normal' : `${esc(x)} times`}</option>`).join('')}</select></label></div>
+    <span class="small dim">Choose a voice and press Save: every screen changes at once, and the test button speaks with it.</span>`;
+}
 function voiceCard() {
-  const hv = (sc && sc.voice) || null;
+  const hv = (state && state.voiceHost) || (sc && sc.voice) || null;
   if (!hv) return '';
   const v = ui.voice;
   if (!v.loaded) {
@@ -1918,10 +1931,11 @@ function voiceCard() {
   }
   const seg = (act, cur, opts) => `<div class="seg">${opts.map(([id, name]) => `<button class="${cur === id ? 'on' : ''}" data-act="${act}" data-id="${id}">${name}</button>`).join('')}</div>`;
   const f = (label, bind, val, ph = '', type = 'text') => `<label class="fld"><span class="fl">${label}</span><input type="${type}" data-k="${bind}" data-bind="${bind}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"></label>`;
-  return `<section class="card"><h3>Voice<span class="right"><span class="chip">${hv.out.engine === 'server' ? 'Speech server' : 'Each screen\'s own voice'}</span></span></h3>
+  return `<section class="card"><h3>Voice<span class="right"><span class="chip">${hv.out.engine === 'server' ? 'Speech server' : hv.out.engine === 'auto' && hv.kokoro.ready ? 'Kokoro is speaking' : 'Each screen\'s own voice'}</span></span></h3>
     <div class="stack-in" style="display:flex;flex-direction:column;gap:10px">
-      <div class="fld"><span class="fl">The Director speaks with</span>${seg('v.out', v.outEngine, [['browser', 'Each screen\'s own voice'], ['server', 'A speech server']])}
-        <span class="small dim">The table screen reads the narration aloud; phones and this screen have a Voice switch of their own. A speech server (for example Kokoro on this computer) gives one steady voice everywhere and keeps working on a phone with no voice installed. Only the Director's narration is ever sent to it.</span></div>
+      <div class="fld"><span class="fl">The Director speaks with</span>${seg('v.out', v.outEngine, [['auto', 'Kokoro'], ['browser', 'Each screen\'s own voice'], ['server', 'Another speech server']])}
+        <span class="small dim">The table screen reads the narration aloud; phones and this screen have a Voice switch of their own. Kokoro is a natural voice that runs free on this computer: it gives one steady voice everywhere and keeps working on a phone with no voice installed. Only the Director's narration is ever sent to it.</span></div>
+      ${v.outEngine === 'auto' ? kokoroHtml(hv, v) : ''}
       ${v.outEngine === 'browser' ? `<div class="fld"><span class="fl">Which of the screen's voices</span>${seg('v.screen', v.outScreen, [['gb-male', 'British man'], ['gb-female', 'British woman'], ['us-male', 'American man'], ['us-female', 'American woman'], ['any', 'Screen default']])}
         <span class="small dim">Each screen picks the closest voice it has installed. Windows has "George" or "Ryan"; Macs and iPhones have "Daniel"; Chrome has "Google UK English Male". If a screen has no British man, it falls back to the nearest English voice.</span></div>` : ''}
       ${v.outEngine === 'server' ? `${f('Speech server address', 'voice.outUrl', v.outUrl, 'http://localhost:8880/v1')}${f(hv.out.keySet ? 'API key · saved on this computer' : 'API key (only if the server asks for one)', 'voice.outKey', v.outKey, hv.out.keySet ? 'Paste a new key to replace the saved one' : '', 'password')}
@@ -2013,7 +2027,7 @@ const ACT = {
     pumpVoice();
   },
   'book.stop': () => { stopVoice(); },
-  'v.test': () => { const t = 'The water goes still, and somewhere in the dark the whale settles.'; stopVoice(); V.blocked = false; V.q.push({ text: t, clip: serverVoice() ? fetchClip(t) : null }); pumpVoice(); },
+  'v.test': () => { const t = (info && info.voice && info.voice.testLine) || 'The lamps gutter, and somewhere ahead something waits to be found.'; stopVoice(); V.blocked = false; V.q.push({ text: t, clip: serverVoice() ? fetchClip(t) : null }); pumpVoice(); },
   // Choose your character, read aloud: the story first, then each organism (or just the one tapped).
   'hands.read': (d) => {
     const say = (o) => [`${o.hand}.`, `${o.phenotype}.`, (sc.handsPlain || {})[o.id] || '', o.tie || ''].filter(Boolean);

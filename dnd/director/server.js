@@ -154,7 +154,7 @@ const onlinePids = () => {
 let tablePolled = 0;
 const tableOpen = () => [...screens].some((sc) => sc.role === 'table') || Date.now() - tablePolled < 20000;
 function payloadFor(role, pid) {
-  const view = { ...viewFor(state, role, pid), online: onlinePids(), tableOpen: tableOpen() };
+  const view = { ...viewFor(state, role, pid), online: onlinePids(), tableOpen: tableOpen(), voice: voice.publicView(), ...(role === 'host' ? { voiceHost: voice.hostView() } : {}) };
   return director ? { ...view, director: director.view(role) } : view;
 }
 
@@ -473,6 +473,8 @@ function act(role, pid, action) {
     if (role !== 'host') throw new RuleError('Only the host can start a new game.');
     const next = action.adventureId ? adventureById(action.adventureId) : adventure;
     if (director && director.busy && director.busy()) throw new RuleError('The Director is in the middle of a turn. Wait for it, or set it to Off, then start the new game.');
+    // Starting again keeps the game as it stands first, on the Saves tab (Undo is forgotten when the host closes).
+    if (action.restart) slots.save(`Before restart ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`).catch((e) => console.log(`The game before the restart could not be saved: ${e.message}`));
     history.push(state);
     const seq = state.seq;
     const old = state;
@@ -828,6 +830,7 @@ setInterval(() => {
 
 director = createDirector({ getState: () => state, commit, act: (a) => { act('host', null, a); save(); broadcast(); }, memory, getAdventure: () => adventure, srd, saveDir: SAVE_DIR, rng, onChange: broadcast });
 director.init();
+voice.watch(broadcast).then((on) => { if (on) console.log(' The Director speaks with Kokoro, running on this computer.'); });
 // The same table at a secure address, one port up: a browser gives a page the microphone only on this
 // computer or over https, so without it the Talk button could never work on a phone at home.
 const SECURE_PORT = Number(opt('--secure-port', PORT + 1));

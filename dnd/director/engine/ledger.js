@@ -110,6 +110,8 @@ export function restart(old, adventure, { keepPlayers = true, keepCharacters = t
   s.seeds = (old.seeds || []).slice();
   s.nextId = Math.max(old.nextId || 1, 1);
   if (old.face) s.face = old.face; // the Director keeps its face
+  for (const k of ['replyLength', 'auto']) if (old[k]) s[k] = clone(old[k]); // and the table its settings
+  if (adventure && old.adventure === adventure.id && old.notes) s.notes = old.notes; // the DM's notes are about this adventure
   // The DM's maps come along: what is shown always, the pictures and zones when it is the same adventure.
   if (old.map) {
     s.map.show = { ...s.map.show, ...(old.map.show || {}) };
@@ -529,23 +531,37 @@ H['pc.rebuild'] = (s, a, ctx) => {
   else log(s, ctx, `${pc.name}'s sheet was updated.`);
 };
 
+// The DM deletes a character: off the party, the fight and the map. Undo brings them back.
 H['pc.retire'] = (s, a, ctx) => {
   hostOnly(ctx);
+  if (ctx.ai) no('Only the DM can delete a character.');
   const pc = s.pcs[a.pcId];
   if (!pc) refuse('There is no such character.', Object.values(s.pcs).map((x) => x.name));
   for (const p of Object.values(s.players)) if (p.pcId === pc.id) p.pcId = null;
   delete s.pcs[pc.id];
   dropFromOrder(s, ctx, keyOf('pc', pc.id));
   s.requests = s.requests.filter((q) => q.pcId !== pc.id);
-  log(s, ctx, `${pc.name} left the party.`);
+  if (s.map && s.map.at) delete s.map.at[keyOf('pc', pc.id)];
+  dropAsks(s, (x) => x.pcId === pc.id);
+  story(s, ctx, 'event', `${pc.name} has left the party.`, 'Engine');
 };
+// Players asking to take over a character whose own player is here: that player, or the DM, answers.
+const dropAsks = (s, which) => { if (s.takeAsks) s.takeAsks = s.takeAsks.filter((x) => !which(x)); };
 H['pc.assign'] = (s, a, ctx) => {
   hostOnly(ctx);
   const pc = s.pcs[a.pcId];
   if (!pc) refuse('There is no such character.', Object.values(s.pcs).map((x) => x.name));
   for (const p of Object.values(s.players)) if (p.pcId === pc.id) p.pcId = null;
   pc.playerId = null;
-  if (a.pid) { const p = s.players[a.pid]; if (!p) no('That player is not at the table.'); p.pcId = pc.id; pc.playerId = p.id; }
+  if (a.pid) {
+    const p = s.players[a.pid];
+    if (!p) no('That player is not at the table.');
+    // The character they played before is left free, not tied to a player who has gone on to another.
+    const had = p.pcId && s.pcs[p.pcId];
+    if (had && had.playerId === p.id) { had.playerId = null; had.open = true; had.borrow = null; }
+    p.pcId = pc.id; pc.playerId = p.id;
+  }
+  dropAsks(s, (x) => x.pcId === pc.id || x.pid === a.pid);
   log(s, ctx, a.pid ? `${pc.name} is now played by ${s.players[a.pid].name}.` : `${pc.name} has no player for now.`);
   pc.open = !pc.playerId; pc.borrow = null;
   if (pc.playerId && !pc.ownerId) pc.ownerId = pc.playerId;
@@ -560,6 +576,7 @@ H['player.remove'] = (s, a, ctx) => {
   const pc = p.pcId && s.pcs[p.pcId];
   if (pc && pc.playerId === p.id) { pc.playerId = null; pc.open = true; pc.borrow = null; }
   delete s.players[p.id];
+  dropAsks(s, (x) => x.pid === p.id);
   log(s, ctx, pc ? `${p.name} has left the table. ${pc.name} stays with the party and sits out fights until someone takes them over.` : `${p.name} has left the table.`);
 };
 
@@ -589,14 +606,43 @@ H['pc.take'] = (s, a, ctx) => {
   if (pc.playerId === ctx.pid) no(`You already play ${pc.name}.`);
   // A character whose player is not connected (ctx.online: the screens open now) can be taken over too.
   const away = !!pc.playerId && Array.isArray(ctx.online) && !ctx.online.includes(pc.playerId);
-  if (pc.playerId && !pc.open && !away) no(`${pc.name} is played by ${(s.players[pc.playerId] || {}).name || 'someone else'}, who has not offered them.`);
+  if (pc.playerId && !pc.open && !away) no(`${pc.name} is played by ${(s.players[pc.playerId] || {}).name || 'someone else'}, who has not offered them. You can ask for them.`);
+  handOver(s, ctx, pc, me, away);
+};
+function handOver(s, ctx, pc, me, away = false) {
   const from = pc.playerId ? s.players[pc.playerId] : null;
   if (from) from.pcId = null;
   const owner = pc.ownerId && s.players[pc.ownerId] ? pc.ownerId : null;
-  pc.borrow = owner && owner !== ctx.pid ? { from: owner, name: s.players[owner].name } : null;
-  if (!pc.ownerId) pc.ownerId = ctx.pid;
-  pc.playerId = ctx.pid; pc.open = false; me.pcId = pc.id;
+  pc.borrow = owner && owner !== me.id ? { from: owner, name: s.players[owner].name } : null;
+  if (!pc.ownerId) pc.ownerId = me.id;
+  pc.playerId = me.id; pc.open = false; me.pcId = pc.id;
+  dropAsks(s, (x) => x.pcId === pc.id || x.pid === me.id);
   story(s, ctx, 'event', `${me.name} takes over ${pc.name}${from ? ` from ${from.name}${away ? `, who is not connected` : ''}` : ''}.`, 'Engine');
+}
+H['pc.ask'] = (s, a, ctx) => {
+  if (isHost(ctx)) no('The host gives characters with Assign.');
+  const me = s.players[ctx.pid];
+  if (!me) no('Join the table first.');
+  if (a.cancel) { dropAsks(s, (x) => x.pid === me.id); return; }
+  if (livingPcOf(s, ctx)) no('You already play a living character. Offer it or step back from it first.');
+  const pc = s.pcs[a.pcId];
+  if (!pc) refuse('There is no such character.', Object.values(s.pcs).map((x) => x.name));
+  if (pc.dead) no(`${pc.name} is dead.`);
+  dropAsks(s, (x) => x.pid === me.id);
+  s.takeAsks = [...(s.takeAsks || []), { pid: me.id, name: me.name, pcId: pc.id, pcName: pc.name }];
+  log(s, ctx, `${me.name} asks to take over ${pc.name}.`);
+};
+H['pc.answer'] = (s, a, ctx) => {
+  if (ctx.ai) no('A player or the DM answers that.');
+  const ask = (s.takeAsks || []).find((x) => x.pid === a.pid && x.pcId === a.pcId && !x.refused);
+  if (!ask) nop('Nobody is waiting for that answer.');
+  const pc = s.pcs[ask.pcId]; const me = s.players[ask.pid];
+  if (!pc || !me) { dropAsks(s, (x) => x === ask); nop('They are no longer waiting.'); }
+  if (!isHost(ctx) && pc.playerId !== ctx.pid) no(`Only the player of ${pc.name}, or the DM, can answer.`);
+  if (!a.yes) { ask.refused = true; log(s, ctx, `${pc.name} stays with ${(s.players[pc.playerId] || {}).name || 'the party'}.`); return; }
+  if (livingPcOf(s, { pid: me.id })) { dropAsks(s, (x) => x === ask); nop(`${me.name} has a character already.`); }
+  if (pc.dead) no(`${pc.name} is dead.`);
+  handOver(s, ctx, pc, me);
 };
 H['pc.return'] = (s, a, ctx) => {
   const pc = s.pcs[a.pcId] || (!isHost(ctx) && livingPcOf(s, ctx));

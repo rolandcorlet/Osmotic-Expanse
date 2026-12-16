@@ -1,7 +1,8 @@
 // The Director's voice, and the talk button's ears. Settings live in saves/voice.json on the host
 // computer; keys never reach a screen.
 //
-// Voice out (speech): 'browser' lets each screen speak with its own built-in voice: free, instant,
+// Voice out (speech): 'auto' is Kokoro on this computer whenever it is running (looked for when the host
+// starts and every half minute after), and each screen's own voice when it is not. 'browser' lets each screen speak with its own built-in voice: free, instant,
 // no set-up. 'server' sends each sentence to an OpenAI-compatible /v1/audio/speech server: Kokoro
 // or Piper on this PC (no key), or a cloud service with a key. Screens fetch one sentence at a time,
 // so the first words play while the rest are still being made.
@@ -15,7 +16,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const DEFAULTS = {
-  out: { engine: 'browser', url: '', key: '', model: 'kokoro', voice: 'bm_fable', speed: 1, screenVoice: 'gb-male' },
+  out: { engine: 'auto', url: '', key: '', model: 'kokoro', voice: 'bm_fable', speed: 1, screenVoice: 'gb-male' },
   in: { engine: 'browser', url: '', key: '', model: 'Systran/faster-whisper-small', language: 'en' },
 };
 // Which of a screen's own installed voices to prefer when there is no speech server.
@@ -24,6 +25,9 @@ const MAX_SAY = 600;       // characters in one sentence request
 const MAX_CLIP = 4 << 20;  // bytes of audio from the talk button
 // The Voice tab's Test button speaks this one line, so it is allowed like narration.
 export const TEST_LINE = 'The lamps gutter, and somewhere ahead something waits to be found.';
+// Where Kokoro answers when it runs on this computer. VOICE_KOKORO_URL=off never looks for it.
+const KOKORO = () => process.env.VOICE_KOKORO_URL || 'http://127.0.0.1:8880/v1';
+const KOKORO_VOICE = 'bm_fable';
 const CACHE = 80;          // sentences kept, so several screens speaking the same line pay once
 
 // Tidy a typed server address: Windows-style backslashes, a missing "//", and the address of
@@ -46,13 +50,37 @@ export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakabl
     if (existsSync(file)) {
       const old = JSON.parse(readFileSync(file, 'utf8'));
       for (const side of ['out', 'in']) { Object.assign(cfg[side], old[side] || {}); cfg[side].url = tidyUrl(cfg[side].url); }
-      if (cfg.out.voice === 'af_heart') cfg.out.voice = 'bm_fable'; // the old default: the Director is a British man now
+      if (cfg.out.voice === 'af_heart' && !old.picked) cfg.out.voice = KOKORO_VOICE; // the old default: the Director is a British man now
+      // Saved before Kokoro was found by itself: a hand-typed Kokoro on this computer, or no choice, is 'auto' now.
+      if (!old.picked && !cfg.out.key && (cfg.out.engine === 'browser' || /^http:\/\/(localhost|127\.0\.0\.1):8880\//.test(cfg.out.url))) cfg.out.engine = 'auto';
     }
   } catch (e) { /* defaults */ }
-  const save = () => { try { mkdirSync(saveDir, { recursive: true }); writeFileSync(file, JSON.stringify(cfg, null, 1)); } catch (e) { /* stays in memory */ } };
+  const save = () => { try { mkdirSync(saveDir, { recursive: true }); writeFileSync(file, JSON.stringify({ ...cfg, picked: true }, null, 1)); } catch (e) { /* stays in memory */ } };
   const cache = new Map();
   const base = (u) => String(u || '').replace(/\/+$/, '');
   const auth = (k) => (k ? { authorization: `Bearer ${k}` } : {});
+
+  // Is Kokoro running on this computer? Its voices are listed for the Voice tab.
+  const kokoro = { ready: false, voices: [], looked: false };
+  let tell = null;
+  const engineNow = () => (cfg.out.engine === 'auto' ? (kokoro.ready ? 'server' : 'browser') : cfg.out.engine);
+  const speakAt = () => (cfg.out.engine === 'auto' ? { url: KOKORO(), key: '', model: 'kokoro' } : cfg.out);
+  async function look() {
+    const was = kokoro.ready;
+    let ready = false;
+    if (KOKORO() !== 'off') {
+      try {
+        const r = await fetchImpl(`${base(KOKORO())}/audio/voices`, { signal: AbortSignal.timeout(2500) });
+        const j = r.ok ? await r.json() : {};
+        const ids = (Array.isArray(j.voices) ? j.voices : []).map((v) => String((v && v.id) || v)).filter((v) => /^[ab][fm]_[a-z0-9_]+$/i.test(v));
+        ready = ids.length > 0;
+        if (ready) kokoro.voices = ids;
+      } catch (e) { /* not running */ }
+    }
+    kokoro.ready = ready; kokoro.looked = true;
+    if (was !== ready && cfg.out.engine === 'auto') { cache.clear(); if (tell) tell(); }
+    return ready;
+  }
 
   // Only what the Director actually narrated may be spoken: a screen cannot make the speech
   // server say anything else (and on a cloud key, cannot spend money on anything else).
@@ -68,25 +96,35 @@ export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakabl
     // What every screen may know: which engines, and where speech is turned into text (for consent).
     publicView() {
       return {
-        out: cfg.out.engine,
+        out: engineNow(),
+        testLine: TEST_LINE,
         screenVoice: cfg.out.screenVoice,
         in: cfg.in.engine,
         hearWhere: cfg.in.engine === 'server'
           ? (/localhost|127\.0\.0\.1|^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(cfg.in.url) ? 'the host\'s own computer' : `a speech service at ${(cfg.in.url.match(/^https?:\/\/([^/]+)/) || [])[1] || 'the address the host set'}`)
-          : 'your phone\'s own speech service (Google on Android, Apple on iPhone)',
+          : 'your browser\'s own speech service (Google in Chrome and on Android, Microsoft in Edge, Apple on iPhone)',
       };
     },
 
     hostView() {
       const hide = (x) => ({ ...x, key: undefined, keySet: !!x.key });
-      return { out: hide(cfg.out), in: hide(cfg.in) };
+      return { out: hide(cfg.out), in: hide(cfg.in), kokoro: { ready: kokoro.ready, voices: kokoro.voices.slice() } };
     },
+
+    // Start looking for Kokoro, now and every half minute; changed() is called when it comes or goes.
+    watch(changed) {
+      tell = changed;
+      const timer = setInterval(look, 30000);
+      if (timer.unref) timer.unref();
+      return look();
+    },
+    look,
 
     configure(body) {
       for (const side of ['out', 'in']) {
         const b = body[side];
         if (!b || typeof b !== 'object') continue;
-        if (['browser', 'server'].includes(b.engine)) cfg[side].engine = b.engine;
+        if (['browser', 'server', ...(side === 'out' ? ['auto'] : [])].includes(b.engine)) cfg[side].engine = b.engine;
         for (const k of ['url', 'model', 'voice', 'language']) if (typeof b[k] === 'string' && k in cfg[side]) cfg[side][k] = b[k].trim().slice(0, 200);
         cfg[side].url = tidyUrl(cfg[side].url);
         if (typeof b.key === 'string' && b.key.trim()) cfg[side].key = b.key.trim();
@@ -100,16 +138,20 @@ export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakabl
 
     // One sentence of narration, as audio. Returns { ok, type, bytes } or { ok:false, error }.
     async say(text) {
-      if (cfg.out.engine !== 'server') return { ok: false, error: 'The Director speaks with each screen\'s own voice.' };
+      if (engineNow() !== 'server') return { ok: false, error: 'The Director speaks with each screen\'s own voice.' };
       const t = String(text || '').trim().slice(0, MAX_SAY);
       if (t !== TEST_LINE && !narrated(t) && !(alsoSpeakable && alsoSpeakable(t))) return { ok: false, error: 'Only the Director\'s narration and the game\'s public text are spoken.' };
-      const id = createHash('sha1').update(`${cfg.out.model}|${cfg.out.voice}|${cfg.out.speed}|${t}`).digest('hex');
+      const at = speakAt();
+      // A speech server refuses a sentence with no voice named, so an empty box means the usual one.
+      const voice = cfg.out.voice || (at.model === 'kokoro' ? KOKORO_VOICE : '');
+      const id = createHash('sha1').update(`${at.url}|${at.model}|${voice}|${cfg.out.speed}|${t}`).digest('hex');
       if (cache.has(id)) return cache.get(id);
       const job = (async () => {
-        const r = await fetchImpl(`${base(cfg.out.url)}/audio/speech`, {
+        const r = await fetchImpl(`${base(at.url)}/audio/speech`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', ...auth(cfg.out.key) },
-          body: JSON.stringify({ model: cfg.out.model, voice: cfg.out.voice, input: t, response_format: 'mp3', speed: cfg.out.speed }),
+          headers: { 'content-type': 'application/json', ...auth(at.key) },
+          signal: AbortSignal.timeout(20000), // a stuck server must not leave the table in silence
+          body: JSON.stringify({ model: at.model, voice, input: t, response_format: 'mp3', speed: cfg.out.speed }),
         });
         if (!r.ok) return { ok: false, error: `The speech server said ${r.status}.` };
         return { ok: true, type: r.headers.get('content-type') || 'audio/mpeg', bytes: Buffer.from(await r.arrayBuffer()) };
@@ -117,7 +159,7 @@ export function createVoice({ saveDir, fetchImpl = fetch, getState, alsoSpeakabl
       cache.set(id, job);
       if (cache.size > CACHE) cache.delete(cache.keys().next().value);
       const out = await job;
-      if (!out.ok) cache.delete(id); // try again next time
+      if (!out.ok) { cache.delete(id); if (cfg.out.engine === 'auto') look(); } // try again next time
       return out;
     },
 

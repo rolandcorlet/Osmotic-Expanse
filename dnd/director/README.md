@@ -25,7 +25,8 @@ Websites (once pushed): `https://osmotic-expanse.vercel.app/dnd/`, `/dnd/dm/` an
 3. Open the host console, go to the **Director** tab, choose an AI (Gemini, Claude, OpenAI, a local
    Ollama or LM Studio…), paste its key and pick a model. Press **Test**.
 4. Players open `player.html` on their phones and type their name. They can **take over a
-   character** already in the party (one nobody plays, or one its player has offered), pick one of
+   character** already in the party (at once if nobody plays it; otherwise they ask, and its player
+   or the DM says yes or no), pick one of
    the adventure's **ready-made heroes** (ten for The Ashen Crown), roll a random one, or **build
    their own** in the six-step builder.
 5. Choose **Co-pilot** (you approve each turn) or **Auto**, and press **Take a turn**.
@@ -33,9 +34,18 @@ Websites (once pushed): `https://osmotic-expanse.vercel.app/dnd/`, `/dnd/dm/` an
 Voice:
 - **The Director speaks.** The table screen reads each narration aloud for the room; with no table screen open, each
   player's own screen does. **Read aloud** on the story card switches it for that screen.
+- **Kokoro** is the natural voice, free and on this computer. Run `Start Kokoro voice.bat` (it needs Docker Desktop);
+  the Director finds it by itself within half a minute and every screen uses it. Without it, each screen uses its own
+  voice. Pick the voice and speed on the **Voice** tab.
 - **Players talk.** **Talk** turns speech into words in the box, to check before sending. On a phone at home, Talk
   shows a button to the secure address (https, the next port up; `--secure-port 0` turns it off). The phone warns once
   that it does not know this computer: choose Advanced, then Proceed. The player keeps their character.
+
+For the DM only (the AI cannot do these):
+- **Delete a character:** **Party** tab, **Delete**. Its player stays at the table and can make or take over another.
+  Undo brings the character back.
+- **Restart the campaign:** **Adventure** tab, **Restart this campaign**, with the same characters (healed and rested)
+  or new ones. The players stay, and the game as it stood is kept on the **Saves** tab.
 
 At the table:
 - **Join links** (player, table and host, and the outside link with its table code when started online) are on the
