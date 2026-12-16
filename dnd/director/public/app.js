@@ -35,6 +35,9 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
   del(k) { try { localStorage.removeItem(k); } catch (e) { /* same */ } },
 };
+// Coming from the plain address to the secure one (the Talk button's link), the player keeps their seat.
+const brought = new URLSearchParams(location.hash.slice(1)).get('pid');
+if (brought && /^[\w-]{1,40}$/.test(brought)) { store.set('dnd.pid', brought); history.replaceState(null, '', location.pathname + location.search); }
 let pid = params.get('pid') || store.get('dnd.pid');
 if (!pid) { pid = `p${Math.random().toString(36).slice(2, 10)}`; store.set('dnd.pid', pid); }
 let key = (params.get('key') || store.get('dnd.hostKey') || '').toUpperCase();
@@ -105,7 +108,7 @@ const ui = {
   mem: { q: '', name: '', kind: 'person', fact: '' },
   books: { text: '', name: '', kind: 'auto', how: 'both', file: '', list: null, job: null, sel: null, saveName: '', busy: false, pictures: [], pdf: null },
   seenReq: {}, lastRollId: null, freshId: null, keyTry: '',
-  readAloud: store.get('dnd.read') == null ? role === 'table' : store.get('dnd.read') === 'on',
+  readAloud: store.get('dnd.read'), // 'on', 'off', or not chosen: readOn() decides
   talk: 'idle', talkAsk: false,
   voice: { outScreen: 'gb-male', outEngine: 'browser', outUrl: '', outKey: '', outModel: '', outVoice: '', outSpeed: '', inEngine: 'browser', inUrl: '', inKey: '', inModel: '', inLang: '', loaded: false },
 };
@@ -433,7 +436,7 @@ function storyCard({ n = 60, title = 'The story', input = '', fill = true, face:
     return `<div class="ev${e.roll ? ' roll' : ''}">${esc(e.text)}</div>`;
   }).join('');
   const head = faceSize === 'tiny' && face ? `<span class="face-head"><span class="dface-slot tiny"></span><span class="face-word"><b>${title}</b><small class="dim" id="face-word"></small></span></span>` : title;
-  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right">${role === 'player' || role === 'table' ? '<button class="chip warn" data-act="voice.skip" id="voice-skip" hidden title="Stop reading this narration aloud">Skip ⏭</button>' : ''}${replyChip()}<button class="chip${ui.readAloud ? ' on' : ''}" data-act="readaloud" title="Read each new narration aloud on this device">${ui.readAloud ? 'Reading aloud' : 'Read aloud'}</button></span></h3>
+  return `<section class="card${fill ? ' fill' : ''}"><h3>${head}<span class="right">${role === 'player' || role === 'table' ? '<button class="chip warn" data-act="voice.skip" id="voice-skip" hidden title="Stop reading this narration aloud">Skip ⏭</button>' : ''}${replyChip()}<button class="chip${readOn() ? ' on' : ''}" data-act="readaloud" title="Read each new narration aloud on this device">${readOn() ? 'Reading aloud' : 'Read aloud'}</button></span></h3>
     ${faceSize === 'big' && face ? '<div class="face-row"><div class="dface-slot big"></div>' : ''}<div class="scroll story${role === 'player' || role === 'table' ? ' journal' : ''}" data-stick="story" style="flex:1">${html || `<div class="empty">The story has not begun. ${LOCAL ? 'Narrate or note what happens below; it becomes the session log.' : role === 'host' ? 'Take a turn on the Director tab, or narrate the opening yourself.' : 'Waiting for the Dungeon Master.'}</div>`}</div>${faceSize === 'big' && face ? '</div>' : ''}${input}</section>`;
 }
 
@@ -868,7 +871,7 @@ function partyMini() {
     ${state.quests.length ? `<div class="fl dim small">Quests</div>${state.quests.map((q) => `<div class="small${q.done ? ' faint' : ''}">${seal(q.id, q.done)}${esc(q.text)}</div>`).join('')}` : ''}</section>`;
 }
 function sayBox() {
-  return `<div class="row nw"><input type="text" class="grow" data-k="say" data-bind="say" value="${esc(ui.say)}" maxlength="1000" placeholder="Say or do something…">${talkButtonHtml()}<button class="btn primary" data-act="say">Send</button></div>${ui.talkAsk && !hearOk() && canHear() ? hearConsentHtml() : ''}`;
+  return `<div class="row nw"><input type="text" class="grow" data-k="say" data-bind="say" value="${esc(ui.say)}" maxlength="1000" placeholder="Say or do something…">${talkButtonHtml()}<button class="btn primary" data-act="say">Send</button></div>${ui.talkAsk && !window.isSecureContext && info && info.securePort ? secureNoteHtml() : ui.talkAsk && !hearOk() && canHear() ? hearConsentHtml() : ''}`;
 }
 function playHtml() {
   const p = myPc();
@@ -1376,8 +1379,8 @@ function voiceCard() {
 function voiceTabHtml() {
   return `<div class="lay-two"><div class="col scroll" data-scroll="vo1">${voiceCard()}</div>
     <div class="col"><section class="card"><h3>On this screen</h3>
-      <div class="row"><button class="btn${ui.readAloud ? ' primary' : ''}" data-act="readaloud">${ui.readAloud ? 'Reading the narration aloud' : 'Read the narration aloud'}</button><button class="btn" data-act="v.test">Test the voice</button></div>
-      <div class="note">Every screen has its own Read aloud switch (on the story card). The table screen starts with it on. A phone or browser will not make a sound until it has been tapped once.</div></section></div></div>`;
+      <div class="row"><button class="btn${readOn() ? ' primary' : ''}" data-act="readaloud">${readOn() ? 'Reading the narration aloud' : 'Read the narration aloud'}</button><button class="btn" data-act="v.test">Test the voice</button></div>
+      <div class="note">Every screen has its own Read aloud switch (on the story card). If nobody has pressed it, the table screen reads; with no table screen open, each player's own screen does. A phone or browser will not make a sound until it has been tapped once.</div></section></div></div>`;
 }
 
 // ------------------------------------------------------------------ the DM's console
@@ -1848,7 +1851,7 @@ const ACT = {
   tab: (d) => { ui.tab = d.t; if (d.t !== 'build') ui.lvl = { asi: { a: '', b: '' }, subclass: '', spells: null }; },
   'reply.len': () => send({ type: 'reply.length', length: LEN_NEXT[LEN_NAME[state.replyLength] ? state.replyLength : 'standard'] }),
   'voice.skip': () => { stopVoice(); if (face) face.quiet(); skipNow(); },
-  readaloud: () => { ui.readAloud = !ui.readAloud; store.set('dnd.read', ui.readAloud ? 'on' : 'off'); if (!ui.readAloud) stopVoice(); else { V.blocked = false; pumpVoice(); } },
+  readaloud: () => { ui.readAloud = readOn() ? 'off' : 'on'; store.set('dnd.read', ui.readAloud); if (!readOn()) stopVoice(); else { V.blocked = false; pumpVoice(); } },
   talk: () => talk(),
   // Yes starts listening at once (27 Nov: it only closed the question, so Talk had to be pressed again).
   'hear.yes': () => { store.set('dnd.hear', 'yes'); ui.talkAsk = false; return talk(); },
@@ -2233,10 +2236,14 @@ document.addEventListener('keydown', (e) => {
   if (map[k]) { e.preventDefault(); Promise.resolve(ACT[map[k]]({})).then(render); }
 });
 
+// Reading aloud, when this screen has not chosen: the shared table screen reads for the room; with no table
+// screen open each player's own does, so nobody sits in silence (it used to start off for every player).
+const readOn = () => (ui.readAloud ? ui.readAloud === 'on' : !LOCAL && (role === 'table' || (role === 'player' && !!state && !state.tableOpen)));
+
 const V = { seen: null, q: [], playing: false, blocked: false, audio: null, face: 'rest' };
 
 const canSpeakLocal = () => 'speechSynthesis' in window;
-const speakOn = () => ui.readAloud && (canSpeakLocal() || serverVoice());
+const speakOn = () => readOn() && (canSpeakLocal() || serverVoice());
 const serverVoice = () => !!(info && info.voice && info.voice.out === 'server');
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 // The Talk button shows on a page that may not use the microphone too (one opened at http://192.168...),
@@ -2245,7 +2252,7 @@ const canHear = () => role === 'player' && !!(info && info.voice && (!window.isS
 const onPhone = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 function micHelp(why) {
   const here = onPhone() ? 'this phone' : 'this browser';
-  if (why === 'insecure') return `The browser only lets a secure page use the microphone, and this one is http://${location.host}. On the host computer open http://localhost:${location.port}${location.pathname}${location.search}; from another device use the online (https) link. Or type instead.`;
+  if (why === 'insecure') return `The browser only lets a secure page use the microphone, and this one is http://${location.host}. On the host computer open http://localhost:${location.port}${location.pathname}${location.search}; from another device use the online (https) link. Or type instead.`; // the Talk note's button is the easy way
   if (why === 'denied') return onPhone() ? 'The microphone is blocked for this page. Allow it in the browser\'s site settings for this address, then tap Talk again.' : 'The microphone is blocked for this page. Click the microphone or lock icon at the end of the address bar, choose Allow, then press Talk again. Check Windows Settings > Privacy > Microphone lets the browser use it too.';
   if (why === 'none') return `${here[0].toUpperCase()}${here.slice(1)} found no microphone. Plug one in or check it is not used by another app, then try again.`;
   if (why === 'network') return `${here[0].toUpperCase()}${here.slice(1)} could not reach its speech service (Edge and some browsers have none). The host can set the Talk button to "A speech server" on the Voice tab, or use Chrome. Or type instead.`;
@@ -2312,15 +2319,29 @@ function screenVoice() {
 }
 try { if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { pickedVoice = { want: null, voice: null }; }; } catch (e) { /* no voices */ }
 
-function speakBrowser(text, done) {
+function speakBrowser(text, done, tries = 0) {
   try {
     const u = new SpeechSynthesisUtterance(text);
     u.rate = 1.0;
     const v = screenVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else if (((info && info.voice && info.voice.screenVoice) || 'gb-male').startsWith('gb')) u.lang = 'en-GB';
     if (face) { u.onstart = () => face.speak(text); u.onboundary = (e) => { if (!e.name || e.name === 'word') face.word(e.charLength || 4, e.charIndex ?? -1); }; }
-    u.onend = done;
-    u.onerror = (e) => { if (e.error === 'not-allowed') { V.blocked = true; V.playing = false; V.q.unshift({ text }); render(); return; } done(); };
+    // A voice that never reports its end must not silence every line after it; one that ends at once without
+    // starting is a browser that makes no sound (the panes inside other apps), so say so once.
+    const asked = Date.now(); let began = false; let over = false;
+    const end = done;
+    done = () => { if (over) return; over = true; clearTimeout(guard); end(); };
+    const guard = setTimeout(() => { try { speechSynthesis.cancel(); } catch (e) { /* gone */ } done(); }, 8000 + text.length * 170);
+    u.addEventListener('start', () => { began = true; });
+    u.onend = () => { if (!began && text.length > 15 && Date.now() - asked < 150 && !V.told) { V.told = true; toast('This browser makes no sound. To hear the Director, open this page in Chrome or Edge.'); } done(); };
+    u.onerror = (e) => {
+      // The computer's voice sometimes fails a sentence when two screens start at once: ask again before losing it.
+      if (over || !/^(synthesis-failed|audio-busy|synthesis-unavailable|network)$/.test(e.error) || tries >= 2 || !V.playing) return failed(e);
+      over = true; clearTimeout(guard);
+      setTimeout(() => { if (V.playing) speakBrowser(text, end, tries + 1); }, 400);
+      return undefined;
+    };
+    const failed = (e) => { if (e.error === 'not-allowed') { over = true; clearTimeout(guard); V.blocked = true; V.playing = false; V.q.unshift({ text }); render(); return; } done(); };
     speechSynthesis.speak(u);
   } catch (e) { done(); }
 }
@@ -2409,6 +2430,11 @@ function hearConsentHtml() {
   return `<div class="note"><b>Talk instead of typing?</b> When you use the Talk button, your voice is sent to ${esc(where)} and turned into words that appear in your text box for you to check. It is not kept as a recording. Nobody has to: if you would rather not, you type and tap and nothing else changes.
     <div class="row" style="margin-top:8px"><button class="btn${store.get('dnd.hear') === 'yes' ? ' primary' : ''}" data-act="hear.yes">Yes, let me talk</button><button class="btn${store.get('dnd.hear') === 'no' ? ' primary' : ''}" data-act="hear.no">No, I will type</button></div></div>`;
 }
+// On a plain http address: the way to the same seat at the secure one.
+function secureNoteHtml() {
+  const to = `https://${location.hostname}:${info.securePort}/player.html#pid=${encodeURIComponent(pid)}`;
+  return `<div class="note"><b>The microphone needs a secure address.</b> Browsers only let a page listen on the host computer or over https. <a class="btn sm primary" href="${esc(to)}">Open the secure address</a> Your browser will warn that it does not know this computer: choose Advanced, then Proceed. You keep your character.</div>`;
+}
 function talkButtonHtml() {
   // After "No, I will type" the button stays, so the question can be asked again (it used to vanish for good).
   if (!canHear()) return '';
@@ -2421,6 +2447,7 @@ function addToSay(text) {
   render();
 }
 async function talk() {
+  if (!window.isSecureContext && info && info.securePort) { ui.talkAsk = !ui.talkAsk; return; }
   if (!window.isSecureContext) { toast(micHelp('insecure'), false, 12000); return; }
   if (!hearOk()) { ui.talkAsk = !ui.talkAsk; return; }
   if (ui.talk === 'listening') { if (T.rec) T.rec.stop(); return; }

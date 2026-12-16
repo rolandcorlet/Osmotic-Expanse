@@ -30,6 +30,13 @@ Websites (once pushed): `https://osmotic-expanse.vercel.app/dnd/`, `/dnd/dm/` an
    their own** in the six-step builder.
 5. Choose **Co-pilot** (you approve each turn) or **Auto**, and press **Take a turn**.
 
+Voice:
+- **The Director speaks.** The table screen reads each narration aloud for the room; with no table screen open, each
+  player's own screen does. **Read aloud** on the story card switches it for that screen.
+- **Players talk.** **Talk** turns speech into words in the box, to check before sending. On a phone at home, Talk
+  shows a button to the secure address (https, the next port up; `--secure-port 0` turns it off). The phone warns once
+  that it does not know this computer: choose Advanced, then Proceed. The player keeps their character.
+
 At the table:
 - **Join links** (player, table and host, and the outside link with its table code when started online) are on the
   table screen, the Run tab, and every player's Colours tab.

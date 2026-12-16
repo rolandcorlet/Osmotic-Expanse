@@ -7,6 +7,7 @@
 //   --port 8788  --saves <dir>  --host-key ABC123  --table-code XYZ  --adventure lantern
 
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,7 @@ import * as CV from './brain/convert.js';
 import { createDirector } from './brain/manager.js';
 import { createVoice } from './brain/voice.js';
 import { createSlots } from './slots.js';
+import { secureContext } from './secure.js';
 import { createMapStore, MAX_PICTURE } from './mapfiles.js';
 import { linkArt } from './engine/pictures.js';
 import { suggestArt } from './brain/art.js';
@@ -132,6 +134,7 @@ function save() {
 
 // ------------------------------------------------------------- live screens
 const screens = new Set(); // { res, role, pid }
+let securePort = 0; // the https address for phones, once it is listening
 
 let director = null; // the AI Director: created once the session is loaded
 
@@ -146,8 +149,12 @@ const onlinePids = () => {
   for (const [p, t] of polled) if (now - t >= 20000) polled.delete(p);
   return [...new Set([...[...screens].filter((sc) => sc.role === 'player' && sc.pid).map((sc) => sc.pid), ...polled.keys()])];
 };
+// Is a shared table screen open? It reads the story aloud for the room, so the players' own screens stay
+// quiet; with none open each player's screen reads it (public/app.js readOn).
+let tablePolled = 0;
+const tableOpen = () => [...screens].some((sc) => sc.role === 'table') || Date.now() - tablePolled < 20000;
 function payloadFor(role, pid) {
-  const view = { ...viewFor(state, role, pid), online: onlinePids() };
+  const view = { ...viewFor(state, role, pid), online: onlinePids(), tableOpen: tableOpen() };
   return director ? { ...view, director: director.view(role) } : view;
 }
 
@@ -584,7 +591,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/info') {
-      const out = { title: adventure.name, port: PORT, addresses: addresses(), voice: voice.publicView() };
+      const out = { title: adventure.name, port: PORT, securePort, addresses: addresses(), voice: voice.publicView() };
       const isHost = !!(q.key && String(q.key).toUpperCase() === hostKey);
       const trusted = isLocal(req) || codeOk(q) || isHost;
       if (trusted && publicUrl) out.online = `${publicUrl}/play?t=${tableCode}`;
@@ -615,6 +622,7 @@ const server = http.createServer(async (req, res) => {
       const who = access(req, q);
       if (!who.role) { json(res, 403, who); return; }
       if (who.role === 'player' && q.pid) polled.set(q.pid, Date.now());
+      if (who.role === 'table') tablePolled = Date.now();
       json(res, 200, payloadFor(who.role, q.pid || null));
       return;
     }
@@ -627,8 +635,9 @@ const server = http.createServer(async (req, res) => {
       const screen = { res, role, pid: q.pid || null };
       screens.add(screen);
       // Who is connected changes what can be taken over: every screen hears when a player comes or goes.
-      if (screen.role === 'player' && screen.pid) broadcast(); else send(screen);
-      req.on('close', () => { screens.delete(screen); if (screen.role === 'player' && screen.pid) broadcast(); });
+      const matters = (screen.role === 'player' && screen.pid) || screen.role === 'table';
+      if (matters) broadcast(); else send(screen);
+      req.on('close', () => { screens.delete(screen); if (matters) broadcast(); });
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/action') {
@@ -819,6 +828,16 @@ setInterval(() => {
 
 director = createDirector({ getState: () => state, commit, act: (a) => { act('host', null, a); save(); broadcast(); }, memory, getAdventure: () => adventure, srd, saveDir: SAVE_DIR, rng, onChange: broadcast });
 director.init();
+// The same table at a secure address, one port up: a browser gives a page the microphone only on this
+// computer or over https, so without it the Talk button could never work on a phone at home.
+const SECURE_PORT = Number(opt('--secure-port', PORT + 1));
+if (SECURE_PORT) {
+  try {
+    const secure = https.createServer(secureContext(SAVE_DIR, addresses()), (req, res) => server.emit('request', req, res));
+    secure.on('error', (e) => { securePort = 0; console.log(` No secure address for talking on phones: ${e.code === 'EADDRINUSE' ? `port ${SECURE_PORT} is in use` : e.message}.`); });
+    secure.listen(SECURE_PORT, '0.0.0.0', () => { securePort = SECURE_PORT; });
+  } catch (e) { console.log(` No secure address for talking on phones: ${e.message}`); }
+}
 server.listen(PORT, '0.0.0.0', () => {
   const ips = addresses();
   const line = '-'.repeat(62);
@@ -832,6 +851,7 @@ server.listen(PORT, '0.0.0.0', () => {
   if (ips.length) {
     console.log(' For players, on the same Wi-Fi or network:');
     for (const ip of ips) console.log(`   Player         http://${ip}:${PORT}/player.html`);
+    if (SECURE_PORT) console.log(`   To talk on a phone, press Talk there and follow the link it gives (https, port ${SECURE_PORT}).`);
   } else {
     console.log(' No network address found: other devices cannot join yet.');
   }
